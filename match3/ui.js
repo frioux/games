@@ -195,12 +195,19 @@ function startGame(params) {
   scheduleHint(session);
 }
 
+function showHint(session) {
+  if (game === session && !session.busy && !session.over && overlay.hidden) session.board.hint(findHint(session.state));
+}
+
+// The hint button is the main way to get a hint; the idle one only helps someone who is really stuck.
 function scheduleHint(session) {
   clearTimeout(session.hintTimer);
-  session.hintTimer = setTimeout(() => {
-    if (game === session && !session.busy && !session.over && overlay.hidden) session.board.hint(findHint(session.state));
-  }, 5000);
+  session.hintTimer = setTimeout(() => showHint(session), 30000);
 }
+
+$('#hint').addEventListener('click', () => {
+  if (game) showHint(game);
+});
 
 async function playMove(session, a, b) {
   if (session.busy || session.over) return;

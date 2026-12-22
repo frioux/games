@@ -3,13 +3,31 @@
 export function createAudio(isMuted) {
   let ctx = null;
 
+  let out = null;
+
+  // iOS only starts audio from a finished tap (touchend/click), suspends it again when the page is
+  // backgrounded, and mutes Web Audio with the ringer switch unless the session is "playback".
   function unlock() {
     const Context = window.AudioContext || window.webkitAudioContext;
     if (!Context) return;
-    ctx ??= new Context();
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (!ctx) {
+      try {
+        if (navigator.audioSession) navigator.audioSession.type = 'playback';
+      } catch {}
+      ctx = new Context();
+      const squash = ctx.createDynamicsCompressor();
+      out = ctx.createGain();
+      out.gain.value = 2.2;
+      out.connect(squash).connect(ctx.destination);
+    }
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
   }
-  for (const type of ['pointerdown', 'pointerup', 'keydown']) window.addEventListener(type, unlock, { capture: true });
+  for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
+    window.addEventListener(type, unlock, { capture: true, passive: true });
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (ctx && !document.hidden && ctx.state !== 'running') ctx.resume().catch(() => {});
+  });
 
   function tone(freq, { at = 0, length = 0.12, type = 'sine', volume = 0.14, slide = 1 } = {}) {
     const start = ctx.currentTime + at;
@@ -21,7 +39,7 @@ export function createAudio(isMuted) {
     gain.gain.setValueAtTime(0.0001, start);
     gain.gain.exponentialRampToValueAtTime(volume, start + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(out);
     osc.start(start);
     osc.stop(start + length + 0.02);
   }
