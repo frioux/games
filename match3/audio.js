@@ -151,7 +151,7 @@ export function createAudio(isMuted) {
       }
       const activation = navigator.userActivation;
       lines.textContent = [
-        `ctx ${ctx ? ctx.state : 'none'} t=${ctx ? ctx.currentTime.toFixed(2) : '-'} session=${navigator.audioSession?.type ?? 'n/a'}`,
+        `v3 ctx ${ctx ? ctx.state : 'none'} t=${ctx ? ctx.currentTime.toFixed(2) : '-'} session=${navigator.audioSession?.type ?? 'n/a'}`,
         `activation active=${activation?.isActive ?? 'n/a'} ever=${activation?.hasBeenActive ?? 'n/a'}`,
         `unlock=${seen.event} resume=${seen.resume}`,
         `played=${seen.played} skipped=${seen.skipped} (${seen.why})`,
