@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Emberdeep</title>
+  <meta name="description" content="Emberdeep, a lantern-lit turn-based roguelike with curated trials, random descents and a daily run.">
+  <meta name="theme-color" content="#0d0c1d">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Emberdeep">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="ui.js"></script>
+</head>
+<body>
+  <main id="app">
+    <section id="home" class="screen" inert>
+      <header class="bar">
+        <a class="round" href="../" aria-label="All games">←</a>
+        <button class="round" id="mute"></button>
+      </header>
+      <div class="logo">
+        <h1>Emberdeep</h1>
+        <canvas id="hero-scene" aria-hidden="true"></canvas>
+        <p>One lantern. A great deal of dark.</p>
+      </div>
+      <nav class="modes">
+        <button class="mode trials" id="go-trials"><span class="badge" data-icon="gem"></span><span><b>Trials</b><small id="trials-status"></small></span></button>
+        <button class="mode descent" id="go-descent"><span class="badge" data-icon="skeleton"></span><span><b>Descent</b><small id="descent-status"></small></span></button>
+        <button class="mode daily" id="go-daily"><span class="badge" data-icon="phoenix"></span><span><b>Daily</b><small id="daily-status"></small></span></button>
+        <button class="seeded" id="go-seed">Seeded run</button>
+      </nav>
+    </section>
+
+    <section id="select" class="screen" inert>
+      <header class="bar">
+        <button class="round" id="select-back" aria-label="Back">←</button>
+        <h2>Trials</h2>
+        <span class="total" id="star-total"></span>
+      </header>
+      <div id="path-scroll"><div id="path"></div></div>
+    </section>
+
+    <section id="game" class="screen" inert>
+      <header class="bar">
+        <button class="round" id="pause" aria-label="Pause"><i class="pause-icon"></i></button>
+        <div class="title"><h2 id="title"></h2><small id="subtitle"></small></div>
+        <button class="round" id="map" aria-label="Map"></button>
+        <span class="round ghost" id="map-space"></span>
+      </header>
+      <div class="stats">
+        <div id="hearts" aria-label="Health"></div>
+        <div class="counters">
+          <span class="counter" id="gems"><i data-icon="gem"></i><b></b></span>
+          <span class="counter" id="keys"><i data-icon="key"></i><b></b></span>
+          <span class="counter" id="turns"><small>turns</small><b></b></span>
+        </div>
+      </div>
+      <div id="stage">
+        <canvas id="board" aria-label="Dungeon"></canvas>
+        <button id="toast" hidden></button>
+      </div>
+      <footer>
+        <div id="boons"></div>
+        <div class="dock">
+          <div id="items"></div>
+          <button class="slot wait" id="wait" aria-label="Wait a turn"><i class="hourglass"></i><small>Wait</small></button>
+        </div>
+      </footer>
+    </section>
+  </main>
+  <div id="overlay" hidden></div>
+  <div id="flyers" aria-hidden="true"></div>
+  <noscript>Emberdeep needs JavaScript.</noscript>
+</body>
+</html>
