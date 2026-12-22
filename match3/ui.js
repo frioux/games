@@ -182,7 +182,7 @@ function startGame(params) {
     level.tip ?? (level.noFail ? 'Score as high as you can in 25 moves.' : params.mode === 'random' ? 'Share this page’s link to share the level.' : '');
   buildHud(state);
 
-  const session = { params, level, state, busy: false, over: false, hintTimer: 0 };
+  const session = { params, level, state, hash: location.hash, busy: false, over: false, hintTimer: 0 };
   session.board = createBoard({
     wrap: $('#board-wrap'),
     state,
@@ -482,7 +482,17 @@ function showResult(session, { won, score, stars: count }) {
 document.addEventListener('gesturestart', (event) => event.preventDefault());
 document.addEventListener('dblclick', (event) => event.preventDefault());
 
-window.addEventListener('popstate', route);
+// An edge swipe aimed at a piece can trigger the browser's back gesture. Mid-level, the first
+// back pauses instead of leaving; back again (or the pause menu) really leaves.
+window.addEventListener('popstate', () => {
+  const started = game && !game.over && game.state.movesLeft < game.level.moves;
+  if (started && overlay.hidden && location.hash !== game.hash) {
+    history.pushState({ prev: location.hash }, '', urlFor(game.hash));
+    showPause();
+    return;
+  }
+  route();
+});
 // The daily card shows today's date, so refresh it when the app comes back.
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && $('#home').classList.contains('active')) showHome();

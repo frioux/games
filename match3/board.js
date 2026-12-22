@@ -432,6 +432,8 @@ export function createBoard({ wrap, state, fx, audio, onSwap, onTouch }) {
     onSwap(a, b);
   }
 
+  // Cancelling the touch keeps iOS from starting its edge-swipe back gesture on the outer columns.
+  board.addEventListener('touchstart', (event) => { if (event.cancelable) event.preventDefault(); }, { passive: false });
   board.addEventListener('pointerdown', (event) => {
     if (locked || !event.isPrimary) return;
     clearHint();
