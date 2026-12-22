@@ -432,8 +432,14 @@ export function createBoard({ wrap, state, fx, audio, onSwap, onTouch }) {
     onSwap(a, b);
   }
 
-  // Cancelling the touch keeps iOS from starting its edge-swipe back gesture on the outer columns.
-  board.addEventListener('touchstart', (event) => { if (event.cancelable) event.preventDefault(); }, { passive: false });
+  // Cancelling a touch keeps iOS from starting its edge-swipe back gesture on the outer columns.
+  // Only touches in that edge strip are cancelled: iOS does not count a cancelled touch as the
+  // tap that is allowed to start audio, so cancelling every touch left the game silent.
+  const EDGE = 28;
+  board.addEventListener('touchstart', (event) => {
+    const x = event.touches[0].clientX;
+    if (event.cancelable && (x < EDGE || x > window.innerWidth - EDGE)) event.preventDefault();
+  }, { passive: false });
   board.addEventListener('pointerdown', (event) => {
     if (locked || !event.isPrimary) return;
     clearHint();
