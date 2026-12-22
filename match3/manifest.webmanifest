@@ -1,0 +1,15 @@
+{
+  "name": "Tumble",
+  "short_name": "Tumble",
+  "description": "A match-3 puzzle with endless levels and a daily challenge.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#140f33",
+  "theme_color": "#140f33",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

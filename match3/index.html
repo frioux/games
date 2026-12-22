@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Tumble</title>
+  <meta name="description" content="Tumble, a match-3 puzzle with endless levels and a daily challenge.">
+  <meta name="theme-color" content="#140f33">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Tumble">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="ui.js"></script>
+</head>
+<body>
+  <main id="app">
+    <section id="home" class="screen" inert>
+      <header class="bar">
+        <a class="round" href="../" aria-label="All games">←</a>
+        <button class="round" id="mute"></button>
+      </header>
+      <div class="logo">
+        <div class="logo-pieces" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <h1>Tumble</h1>
+        <p>Swap, match, cascade.</p>
+      </div>
+      <nav class="modes">
+        <button class="mode journey" id="go-journey"><b>Journey</b><small id="journey-status"></small></button>
+        <button class="mode daily" id="go-daily"><b>Daily</b><small id="daily-status"></small></button>
+        <button class="mode random" id="go-random"><b>Random</b><small>Fresh boards and shareable seeds</small></button>
+      </nav>
+    </section>
+
+    <section id="select" class="screen" inert>
+      <header class="bar">
+        <button class="round" id="select-back" aria-label="Back">←</button>
+        <h2>Journey</h2>
+        <span class="round ghost"></span>
+      </header>
+      <div id="path-scroll"><div id="path"></div></div>
+    </section>
+
+    <section id="game" class="screen" inert>
+      <header class="bar">
+        <button class="round" id="pause" aria-label="Pause">❚❚</button>
+        <h2 id="title"></h2>
+        <div class="moves"><b id="moves"></b><small>moves</small></div>
+      </header>
+      <div class="scorebox">
+        <b id="score">0</b>
+        <div id="starbar">
+          <div class="track"><div id="fill"></div></div>
+          <span class="mark"><i>★</i></span><span class="mark"><i>★</i></span><span class="mark"><i>★</i></span>
+        </div>
+      </div>
+      <div id="goals"></div>
+      <div id="board-wrap"></div>
+      <p id="tip"></p>
+    </section>
+  </main>
+  <div id="overlay" hidden></div>
+  <canvas id="fx" aria-hidden="true"></canvas>
+  <noscript>Tumble needs JavaScript.</noscript>
+</body>
+</html>
