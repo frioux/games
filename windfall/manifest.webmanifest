@@ -1,0 +1,15 @@
+{
+  "name": "Windfall",
+  "short_name": "Windfall",
+  "description": "A fast sky-island action roguelike where the powerups make every run play differently.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1f6fd1",
+  "theme_color": "#1f6fd1",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Windfall art gallery</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #2b2350; color: #fff; padding: 12px; font-family: ui-rounded, 'SF Pro Rounded', system-ui, sans-serif; }
+    h1 { font-size: 1.5rem; color: #ffd23f; }
+    h2 { font-size: 1.05rem; margin: 18px 0 8px; color: #ffd23f; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+    figure { text-align: center; font-size: 0.68rem; color: #cfc6f5; }
+    figure canvas { display: block; margin: 0 auto 2px; border-radius: 8px; }
+    #hero { width: 100%; max-width: 520px; height: 260px; border-radius: 16px; display: block; }
+    #stage { position: relative; width: 100%; max-width: 390px; height: 700px; }
+    #stage.wide { max-width: 1200px; height: 640px; }
+    #play { width: 100%; height: 100%; display: block; touch-action: none; }
+    #status { font: 12px ui-monospace, monospace; padding: 4px 0; min-height: 3em; }
+    .controls { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+    button, select, label { font: inherit; font-size: 0.8rem; }
+    button, select { padding: 5px 9px; border-radius: 8px; border: 0; background: #fff3dc; color: #2e1b47; }
+  </style>
+</head>
+<body>
+  <h1>Windfall art gallery</h1>
+  <main>
+    <section data-id="hero"><h2>Home scene</h2><canvas id="hero"></canvas></section>
+    <section data-id="icons"><h2>Icons</h2><div id="icons"></div></section>
+    <section data-id="creatures"><h2>Creatures</h2><div class="row" id="creatures"></div></section>
+    <section data-id="demo">
+      <h2>Live demo</h2>
+      <div class="controls">
+        <select id="weapon"></select>
+        <select id="sky"><option value="0">Dawn Reach</option><option value="1">Storm Belt</option><option value="2">Night Crown</option></select>
+        <button id="run">New run</button>
+        <button id="boss">Boss</button>
+        <button id="crowd">Crowd</button>
+        <button id="elites">Elites</button>
+        <button id="clear">Clear island</button>
+        <button id="shop">Peddler</button>
+        <button id="wings">Wings</button>
+        <button id="charms">All charms</button>
+        <label><input type="checkbox" id="bot" checked> bot</label>
+        <label><input type="checkbox" id="god" checked> no death</label>
+        <label><input type="checkbox" id="wide"> wide</label>
+      </div>
+      <div id="status"></div>
+      <div id="stage"><canvas id="play"></canvas></div>
+    </section>
+  </main>
+  <script type="module">
+    import { drawCreature, drawHeroScene, drawIcon, setTint } from './art.js';
+    import { createView } from './view.js';
+    import { BOSSES, CHARMS, CREATURES, REWARDS, WEAPONS } from './content.js';
+    import { TICK, addEnemy, choose, createRun, loadIsland, step } from './engine.js';
+    import { generateIsland } from './gen.js';
+
+    // ?only=hero|icons|creatures|demo shows one section.
+    // Demo shortcuts for screenshots: &sky=1&weapon=storm&scene=boss|crowd|elites|clear|shop&wings=1&warp=seconds&still=1&stick=1
+    const q = new URLSearchParams(location.search);
+    const only = q.get('only');
+    if (only) for (const s of document.querySelectorAll('section')) if (s.dataset.id !== only) s.remove();
+    const $ = (id) => document.getElementById(id);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const live = [];
+
+    function figure(row, label, size, draw) {
+      const fig = document.createElement('figure');
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = size * dpr;
+      canvas.style.width = canvas.style.height = `${size}px`;
+      fig.append(canvas, label);
+      row.append(fig);
+      draw(canvas);
+    }
+
+    if ($('icons')) {
+      const kinds = {
+        weapon: Object.keys(WEAPONS), charm: Object.keys(CHARMS), reward: Object.keys(REWARDS),
+        shop: ['heart', 'charm', 'hone'], ui: ['heart', 'heartEmpty', 'mote', 'dash', 'unknown', 'pause', 'sound', 'muted'],
+        creature: [...Object.keys(CREATURES), ...Object.keys(BOSSES)],
+      };
+      for (const [kind, ids] of Object.entries(kinds)) {
+        const row = document.createElement('div');
+        row.className = 'row';
+        const title = document.createElement('h2');
+        title.textContent = kind;
+        $('icons').append(title, row);
+        for (const id of ids) figure(row, id, 52, (c) => drawIcon(c, kind, id));
+        for (const id of ids.slice(0, 3)) figure(row, `${id} 24`, 24, (c) => drawIcon(c, kind, id));
+      }
+    }
+
+    if ($('creatures')) {
+      const variants = [['idle', 'chase', 1, null], ['windup', 'windup', 1, null], ['hit', 'chase', 1, 'flash'], ['slowed', 'chase', 1, 'slow'], ['burning', 'chase', 1, 'burn']];
+      for (const id of [...Object.keys(CREATURES), ...Object.keys(BOSSES)]) {
+        const boss = Boolean(BOSSES[id]);
+        const list = boss ? [['phase 1', 'chase', 1, null], ['phase 2', 'chase', 2, null], ['casting', 'windup', 2, null]] : variants;
+        for (const [label, mode, phase, tint] of list) {
+          figure($('creatures'), `${id} ${label}`, boss ? 170 : 66, (canvas) => {
+            const c = canvas.getContext('2d');
+            const S = canvas.width;
+            live.push((t) => {
+              c.setTransform(1, 0, 0, 1, 0, 0);
+              c.fillStyle = '#8fd44f';
+              c.fillRect(0, 0, S, S);
+              c.translate(S / 2, S / 2);
+              const unit = S / (boss ? { roc: 6.8, thunderhead: 4.8, crown: 6 }[id] * BOSSES[id].r / 1.2 : 1.9);
+              c.scale(unit, unit);
+              const r = boss ? BOSSES[id].r : CREATURES[id].r;
+              setTint(tint);
+              drawCreature(c, id, r, t, boss || CREATURES[id].flying ? 0.3 : 0.4, 0.92, mode, phase, boss ? 0.09 : 0.065);
+              setTint(null);
+            });
+          });
+        }
+      }
+    }
+
+    // ---------- live demo ----------
+    let state = null;
+    let view = null;
+    const keys = new Set();
+    let pressedDash = false;
+    let botDash = 0;
+    let gateTimer = 0;
+
+    function feed(events) {
+      if (events.length) view.handle(events, state);
+    }
+
+    function newRun() {
+      state = createRun({ seed: q.get('seed') ?? Math.random(), weapon: $('weapon').value });
+      state.progress.sky = Number($('sky').value);
+      view.reset(state);
+      if (state.progress.sky) jump('normal', [['mite', 'mite', 'spitter', 'gull']]);
+    }
+
+    function jump(type, waves, depthSky = Number($('sky').value)) {
+      state.progress.sky = depthSky;
+      state.progress.island = type === 'boss' ? 4 : 1;
+      state.offer = null;
+      const island = generateIsland({ seed: Math.floor(Math.random() * 1e9), depth: depthSky * 5 + state.progress.island, type });
+      loadIsland(state, island, { reward: type === 'boss' ? 'boss' : type === 'peddler' ? 'peddler' : 'charm', waves });
+      // loadIsland is meant for tests, so its own events are replayed by hand.
+      feed(state.events.splice(0));
+    }
+
+    // Walkers must be placed on land; pull the spot toward the hero until it is.
+    function put(kind, x, y, extra) {
+      const { map, hero: h } = state;
+      const land = () => CREATURES[kind].flying || map.tiles[Math.floor(y) * map.w + Math.floor(x)] === 'ground';
+      for (let i = 0; i < 12 && !land(); i++) {
+        x += (h.x - x) * 0.15;
+        y += (h.y - y) * 0.15;
+      }
+      addEnemy(state, kind, x, y, extra);
+    }
+
+    const around = (kind, n, radius, extra) => {
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + 0.3;
+        const x = state.hero.x + Math.cos(a) * radius;
+        const y = state.hero.y + Math.sin(a) * radius;
+        put(kind, x, y, extra);
+      }
+    };
+
+    // Start the hero in the middle of an island for the showcase scenes.
+    function centre() {
+      const { map, hero: h } = state;
+      const spot = map.spawns.reduce((best, p) => (Math.hypot(p.x - map.w / 2, p.y - map.h / 2) < Math.hypot(best.x - map.w / 2, best.y - map.h / 2) ? p : best), map.spawns[0]);
+      h.x = h.lastGround.x = spot.x;
+      h.y = h.lastGround.y = spot.y;
+    }
+
+    const scenes = {
+      boss: () => {
+        jump('boss', [[['roc', 'thunderhead', 'crown'][Number($('sky').value)]]]);
+        // Start close to where the boss arrives.
+        const h = state.hero;
+        h.x = h.lastGround.x = state.map.boss.x;
+        h.y = h.lastGround.y = state.map.boss.y + 6;
+      },
+      crowd: () => {
+        jump('normal', [['mite']]);
+        centre();
+        const kinds = ['mite', 'spitter', 'ram', 'lobber', 'shellback', 'splitter', 'splitling', 'gull', 'wisp'];
+        kinds.forEach((kind, i) => {
+          const a = (i / kinds.length) * Math.PI * 2;
+          put(kind, state.hero.x + Math.cos(a) * 4, state.hero.y + Math.sin(a) * 4.6);
+        });
+        around('mite', 8, 6, {});
+      },
+      elites: () => {
+        jump('normal', [['mite']]);
+        centre();
+        ['swift', 'splitting', 'shielded', 'bursting'].forEach((twist, i) => {
+          put(['ram', 'spitter', 'mite', 'lobber'][i], state.hero.x + [-3, 3, -3, 3][i], state.hero.y + [-3, -3, 3, 3][i], { elite: true, twist });
+        });
+      },
+      clear: () => {
+        jump('normal', [['mite']]);
+        centre();
+        state.waveList = [['mite']];
+        state.progress.wave = 1;
+        state.pickups.push({ id: 9001, kind: 'chest', x: state.hero.x + 2, y: state.hero.y - 2, r: 0.45, value: 1, cache: true, v: 2 });
+        state.pickups.push({ id: 9002, kind: 'heart', x: state.hero.x - 2, y: state.hero.y - 2, r: 0.22, value: 1, cache: true, v: 2 });
+        for (let i = 0; i < 6; i++) state.pickups.push({ id: 9003 + i, kind: 'mote', x: state.hero.x - 2.5 + i, y: state.hero.y + 2.5, r: 0.22, value: i % 2 ? 3 : 1, cache: true, v: 2 });
+      },
+      shop: () => {
+        jump('peddler', []);
+        state.hero.motes = 33;
+        const s = state.stalls[1];
+        state.hero.x = state.hero.lastGround.x = s.x + 1.5;
+        state.hero.y = state.hero.lastGround.y = s.y + 2.5;
+      },
+    };
+
+    function grantWings() {
+      state.hero.charms.wings = Math.min(3, (state.hero.charms.wings ?? 0) + 1);
+      state.hero.airLeft = [0, 1.6, 3.5, 0][state.hero.charms.wings];
+    }
+
+    function allCharms() {
+      const h = state.hero;
+      Object.assign(h.charms, { slipstream: 2, galestep: 1, kindle: 1, frostbite: 1, aegis: 1, secondwind: 2 });
+      h.aegis = true;
+      h.dashMax = h.dashCharges = 3;
+    }
+
+    // Circle, keep clear of danger, dash now and then, take the first offer, walk into a gate.
+    function botInput() {
+      const h = state.hero;
+      let mx = Math.cos(state.tick * 0.018);
+      let my = Math.sin(state.tick * 0.018);
+      if (state.status === 'cleared' && state.gates.length && (gateTimer += TICK) > 3) {
+        const g = state.gates[0];
+        mx = g.x - h.x;
+        my = g.y - h.y;
+      }
+      for (const e of state.enemies) {
+        const d = Math.hypot(e.x - h.x, e.y - h.y);
+        if (d < 2.5) {
+          mx += ((h.x - e.x) / d) * 1.5;
+          my += ((h.y - e.y) / d) * 1.5;
+        }
+      }
+      botDash += TICK;
+      const dash = botDash > 3.1;
+      if (dash) botDash = 0;
+      return { mx, my, dash };
+    }
+
+    function keyInput() {
+      const axis = (a, b, c, d) => (keys.has(a) || keys.has(b) ? -1 : 0) + (keys.has(c) || keys.has(d) ? 1 : 0);
+      const dash = pressedDash;
+      pressedDash = false;
+      return { mx: axis('KeyA', 'ArrowLeft', 'KeyD', 'ArrowRight'), my: axis('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown'), dash };
+    }
+
+    function tick() {
+      if (state.status === 'dead' || state.status === 'won') return newRun();
+      if (state.offer) return feed(choose(state, state.offer.type === 'shop' ? -1 : 0));
+      if ($('god').checked) state.hero.hp = state.hero.maxHp;
+      const before = state.map;
+      feed(step(state, $('bot').checked ? botInput() : keyInput()));
+      if (state.map !== before) gateTimer = 0;
+    }
+
+    if ($('play')) {
+      for (const [id, w] of Object.entries(WEAPONS)) $('weapon').add(new Option(w.name, id));
+      $('weapon').value = q.get('weapon') ?? 'sling';
+      $('sky').value = q.get('sky') ?? '0';
+      if (q.get('wide')) {
+        $('wide').checked = true;
+        $('stage').classList.add('wide');
+      }
+      view = createView($('play'));
+      newRun();
+      $('run').onclick = newRun;
+      $('weapon').onchange = () => (state.hero.weapon = { id: $('weapon').value, level: 3 });
+      $('sky').onchange = () => jump('normal', [['mite', 'mite', 'spitter', 'gull']]);
+      for (const name of Object.keys(scenes)) $(name).onclick = () => scenes[name]();
+      $('wings').onclick = grantWings;
+      $('charms').onclick = allCharms;
+      $('wide').onchange = () => {
+        $('stage').classList.toggle('wide', $('wide').checked);
+        view.resize();
+      };
+      addEventListener('resize', () => view.resize());
+      addEventListener('keydown', (e) => {
+        if (e.code === 'Space') {
+          pressedDash = true;
+          e.preventDefault();
+        } else if (e.code.startsWith('Arrow')) e.preventDefault();
+        keys.add(e.code);
+      });
+      addEventListener('keyup', (e) => keys.delete(e.code));
+
+      for (let i = 0; i < Number(q.get('level') ?? 1) - 1; i++) state.hero.weapon.level++;
+      if (q.get('scene')) scenes[q.get('scene')]();
+      if (q.get('bot') === '0') $('bot').checked = false;
+      for (let i = 0; i < Number(q.get('wings') ?? 0); i++) grantWings();
+      if (q.get('charms')) allCharms();
+      // Run the game forward before the first frame so a screenshot catches a moment mid-fight.
+      for (let i = 0, n = Number(q.get('warp') ?? 0) * 60; i < n; i++) {
+        tick();
+        if (i % 2) view.draw(state, TICK * 2);
+      }
+      if (q.get('fly')) {
+        // Take off and head out over the nearest sky.
+        const h = state.hero;
+        const { map } = state;
+        let best = null;
+        for (let y = 2; y < map.h - 2; y++) {
+          for (let x = 2; x < map.w - 2; x++) {
+            const open = [-1, 0, 1].every((dx) => [-1, 0, 1].every((dy) => map.tiles[(y + dy) * map.w + x + dx] === 'void'));
+            if (open && (!best || Math.hypot(x - h.x, y - h.y) < Math.hypot(best.x - h.x, best.y - h.y))) best = { x: x + 0.5, y: y + 0.5 };
+          }
+        }
+        Object.assign(h, { x: best.x, y: best.y, flying: true, height: 1, flightAge: 1, airLeft: Number(q.get('air') ?? 1.4), airMax: 1.6 });
+        for (let i = 0; i < 24; i++) {
+          feed(step(state, { mx: 0.5, my: -0.3, dash: false }));
+          view.draw(state, TICK);
+        }
+      }
+      if (q.get('stick')) view.setStick({ ox: 100, oy: 560, x: 130, y: 535 });
+    }
+
+    const still = q.get('still');
+    let last = performance.now();
+    let owed = 0;
+    const started = last;
+    function frame(now) {
+      const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+      last = now;
+      const t = (now - started) / 1000;
+      for (const draw of live) draw(t);
+      if ($('hero')) {
+        const hero = $('hero');
+        if (hero.width !== hero.clientWidth * dpr) {
+          hero.width = hero.clientWidth * dpr;
+          hero.height = hero.clientHeight * dpr;
+        }
+        drawHeroScene(hero, t);
+      }
+      if ($('play') && !still) {
+        owed += dt;
+        while (owed >= TICK) {
+          tick();
+          owed -= TICK;
+        }
+        if ($('bot').checked === false) view.setStick(null);
+      }
+      if ($('play')) {
+        view.draw(state, still ? 0 : dt);
+        const h = state.hero;
+        $('status').textContent = `${state.status} sky ${state.progress.sky + 1} island ${state.progress.island} left ${state.progress.left} | hp ${h.hp}/${h.maxHp} | ${state.enemies.length} foes ${state.shots.length} shots | ${h.weapon?.id} L${h.weapon?.level} | ${Object.keys(h.charms).join(' ')}`;
+      }
+      requestAnimationFrame(frame);
+    }
+    frame(last);
+  </script>
+</body>
+</html>

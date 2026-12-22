@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f6fd1"/><stop offset="0.55" stop-color="#5cc4f2"/><stop offset="1" stop-color="#ffd9a0"/></linearGradient>
+  </defs>
+  <rect width="180" height="180" fill="url(#sky)"/>
+  <circle cx="146" cy="120" r="24" fill="#fff3b8"/>
+  <g fill="#fff" opacity="0.9">
+    <path d="M-6 150Q4 130 24 138Q38 122 54 140Q70 138 72 152Z"/>
+    <path d="M122 172Q126 156 144 158Q158 142 172 156Q190 156 188 172Z"/>
+  </g>
+  <g stroke="#14345e" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <!-- the island -->
+    <g transform="translate(6 -7)">
+    <path d="M18 146H104Q96 162 76 165L62 180L50 164Q28 162 18 146Z" fill="#b8684a"/>
+    <path d="M14 146Q16 134 32 134H90Q108 134 108 146Q108 152 98 152H24Q14 152 14 146Z" fill="#63cf6a"/>
+    </g>
+    <!-- kite tail, strings, then the courier hanging from them -->
+    <path d="M80 62C56 62 66 90 44 90S28 108 22 116" fill="none"/>
+    <path d="M110 82L112 92M80 62L112 92L152 46" fill="none" stroke-width="3"/>
+    <path d="M108 120L101 131M117 120L127 129" fill="none" stroke-width="8"/>
+    <path d="M104 104Q113 98 121 106L118 122Q110 127 103 120Z" fill="#fff"/>
+    <circle cx="112" cy="97" r="11" fill="#ffd7b0"/>
+    <!-- kite -->
+    <path d="M122 8L152 46L110 82L80 30Z" fill="#ff6b57"/>
+    <path d="M122 8L110 82L80 30Z" fill="#ffc53d" stroke="none"/>
+    <path d="M122 8L152 46L110 82L80 30ZM122 8L110 82M80 30L152 46" fill="none"/>
+  </g>
+  <g fill="#ffc53d" stroke="#14345e" stroke-width="3" stroke-linejoin="round">
+    <path d="M55 77L65 89L69 75Z"/>
+    <path d="M37 90L40 104L27 98Z"/>
+  </g>
+</svg>
