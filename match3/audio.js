@@ -18,8 +18,12 @@ export function createAudio(isMuted) {
 
   function build(Context) {
     // Without "playback", iOS mutes Web Audio when the ringer switch is off.
+    // It is set afresh for every context so that a rebuild also renews the session.
     try {
-      if (useSession && navigator.audioSession) navigator.audioSession.type = 'playback';
+      if (useSession && navigator.audioSession) {
+        navigator.audioSession.type = 'auto';
+        navigator.audioSession.type = 'playback';
+      }
     } catch {}
     ctx = new Context();
     out = ctx.createGain();
@@ -42,7 +46,8 @@ export function createAudio(isMuted) {
     const Context = window.AudioContext || window.webkitAudioContext;
     if (!Context) return;
     seen.event = event.type;
-    // A context that did not survive being in the background is replaced on the next tap.
+    // After a spell in the background the context is replaced on the next tap (not a swipe:
+    // a context made during a swipe could not start).
     if (stale && navigator.userActivation?.isActive !== false) {
       ctx.close().catch(() => {});
       ctx = null;
@@ -65,15 +70,18 @@ export function createAudio(isMuted) {
   for (const type of ['pointerup', 'touchend', 'click', 'keydown']) {
     window.addEventListener(type, unlock, { capture: true, passive: true });
   }
-  // Coming back from the background, iOS can leave the context stopped, or "running" with a stuck clock.
+  // iOS Safari can return from the background with a context that says it is running, and whose
+  // clock advances, but which no longer reaches the speaker. Nothing in the page can detect that,
+  // so pause on the way out, resume on the way back (enough when only swipes follow), and replace
+  // the context on the next real tap.
   document.addEventListener('visibilitychange', () => {
-    if (!ctx || document.hidden) return;
-    const resumed = ctx;
-    const before = ctx.currentTime;
+    if (!ctx) return;
+    if (document.hidden) {
+      ctx.suspend().catch(() => {});
+      return;
+    }
+    stale = true;
     ctx.resume().catch(() => {});
-    setTimeout(() => {
-      if (ctx === resumed && (ctx.state !== 'running' || ctx.currentTime === before)) stale = true;
-    }, 500);
   });
 
   function tone(freq, { at = 0, length = 0.12, type = 'sine', volume = 0.14, slide = 1 } = {}) {
