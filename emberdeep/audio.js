@@ -7,28 +7,75 @@ export function createAudio(isMuted) {
   let lastGem = 0;
   let gemRun = 0;
 
-  // iOS only starts audio from a finished tap (touchend/click), suspends it again when the page is
-  // backgrounded, and mutes Web Audio with the ringer switch unless the session is "playback".
-  function unlock() {
+  let stale = false;
+
+  // ?audiodebug shows what the audio is doing. Adding &nosession or &direct switches off the iOS
+  // audio session setting or the gain and compressor, to find which one a phone cannot hear.
+  const flags = new URLSearchParams(location.search);
+  const debug = flags.has('audiodebug');
+  const useSession = !(debug && flags.has('nosession'));
+  const useChain = !(debug && flags.has('direct'));
+  const seen = { event: '-', resume: '-', played: 0, skipped: 0, why: '-', rebuilt: 0 };
+  let meter = null;
+
+  function build(Context) {
+    // Without "playback", iOS mutes Web Audio when the ringer switch is off.
+    try {
+      if (useSession && navigator.audioSession) navigator.audioSession.type = 'playback';
+    } catch {}
+    ctx = new Context();
+    out = ctx.createGain();
+    let last = out;
+    if (useChain) {
+      out.gain.value = 2.2;
+      last = out.connect(ctx.createDynamicsCompressor());
+    }
+    last.connect(ctx.destination);
+    if (debug) {
+      meter = ctx.createAnalyser();
+      meter.fftSize = 32768;
+      last.connect(meter);
+    }
+  }
+
+  // iOS starts audio only from a tap (touchend/click) or a key, never from a swipe, so keep trying
+  // on every one until the context is running.
+  function unlock(event) {
     const Context = window.AudioContext || window.webkitAudioContext;
     if (!Context) return;
-    if (!ctx) {
-      try {
-        if (navigator.audioSession) navigator.audioSession.type = 'playback';
-      } catch {}
-      ctx = new Context();
-      const squash = ctx.createDynamicsCompressor();
-      out = ctx.createGain();
-      out.gain.value = 2.2;
-      out.connect(squash).connect(ctx.destination);
+    seen.event = event.type;
+    // A context that did not survive being in the background is replaced on the next tap.
+    if (stale && navigator.userActivation?.isActive !== false) {
+      ctx.close().catch(() => {});
+      ctx = null;
+      stale = false;
+      seen.rebuilt++;
     }
-    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    if (!ctx) build(Context);
+    if (ctx.state === 'running') return;
+    seen.resume = `${event.type} pending`;
+    ctx.resume().then(
+      () => (seen.resume = `${event.type} ok`),
+      (error) => (seen.resume = `${event.type} ${error.name}`),
+    );
+    // Older iOS also wants a sound started inside the gesture.
+    const silence = ctx.createBufferSource();
+    silence.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+    silence.connect(ctx.destination);
+    silence.start();
   }
-  for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
+  for (const type of ['pointerup', 'touchend', 'click', 'keydown']) {
     window.addEventListener(type, unlock, { capture: true, passive: true });
   }
+  // Coming back from the background, iOS can leave the context stopped, or "running" with a stuck clock.
   document.addEventListener('visibilitychange', () => {
-    if (ctx && !document.hidden && ctx.state !== 'running') ctx.resume().catch(() => {});
+    if (!ctx || document.hidden) return;
+    const resumed = ctx;
+    const before = ctx.currentTime;
+    ctx.resume().catch(() => {});
+    setTimeout(() => {
+      if (ctx === resumed && (ctx.state !== 'running' || ctx.currentTime === before)) stale = true;
+    }, 500);
   });
 
   function envelope(start, length, volume, attack = 0.012) {
@@ -128,9 +175,55 @@ export function createAudio(isMuted) {
     tap: () => tone(520, { length: 0.05, type: 'triangle', volume: 0.08, slide: 1.3 }),
   };
 
+  if (debug) {
+    const panel = document.createElement('div');
+    panel.style.cssText =
+      'position:fixed;left:0;right:0;top:env(safe-area-inset-top);z-index:999;padding:4px 6px;pointer-events:none;' +
+      'font:11px/1.35 ui-monospace,monospace;white-space:pre-wrap;background:rgba(0,0,0,.85);color:#7f7';
+    const lines = document.createElement('div');
+    const beep = document.createElement('button');
+    beep.textContent = 'beep';
+    beep.style.cssText = 'pointer-events:auto;font:inherit;padding:8px 24px;margin-top:4px;color:#000;background:#7f7';
+    beep.addEventListener('click', () => {
+      if (!ctx) return;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = 440;
+      gain.gain.value = 0.3;
+      osc.connect(gain).connect(out);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.5);
+    });
+    panel.append(lines, beep);
+    document.body.append(panel);
+
+    let peak = 0;
+    setInterval(() => {
+      if (meter) {
+        const samples = new Float32Array(meter.fftSize);
+        meter.getFloatTimeDomainData(samples);
+        peak = samples.reduce((max, sample) => Math.max(max, Math.abs(sample)), peak);
+      }
+      const activation = navigator.userActivation;
+      lines.textContent = [
+        `ctx ${ctx ? ctx.state : 'none'} t=${ctx ? ctx.currentTime.toFixed(2) : '-'} session=${navigator.audioSession?.type ?? 'n/a'}`,
+        `activation active=${activation?.isActive ?? 'n/a'} ever=${activation?.hasBeenActive ?? 'n/a'}`,
+        `unlock=${seen.event} resume=${seen.resume}`,
+        `played=${seen.played} skipped=${seen.skipped} (${seen.why})`,
+        `peak=${peak.toFixed(2)} rebuilt=${seen.rebuilt} chain=${useChain ? 'on' : 'direct'}${useSession ? '' : ' nosession'}`,
+      ].join('\n');
+    }, 250);
+  }
+
   return {
     play(name, arg) {
-      if (isMuted() || !ctx || ctx.state !== 'running') return;
+      const why = isMuted() ? 'muted' : !ctx ? 'no ctx' : ctx.state !== 'running' ? ctx.state : null;
+      if (why) {
+        seen.skipped++;
+        seen.why = why;
+        return;
+      }
+      seen.played++;
       sounds[name](arg);
     },
     buzz(pattern) {
