@@ -1,12 +1,13 @@
 // Windfall: island generation. Pure and seeded: the same {seed, depth, type} always gives the same island.
 //
-// generateIsland({ seed, depth = 0, type = 'normal' }) where type is 'normal' | 'elite' | 'boss' | 'peddler'.
+// generateIsland({ seed, depth = 0, type = 'camps' }) where type is an ISLES id (see content.js).
 // Returns plain data. Tile (tx,ty) covers [tx,tx+1) x [ty,ty+1); every position below is a tile centre.
 //   { type, w, h, tiles: ('ground'|'void'|'rock'|'thorn'|'vent')[w*h] (index ty*w+tx),
 //     start: {x,y}, spawns: [{x,y}], gates: [{x,y},{x,y}], boss: {x,y},
-//     vents: [{x,y}], treasure: [{kind:'mote'|'heart'|'chest', x, y, value}], stalls: [{x,y}] (peddler only),
+//     vents: [{x,y}], treasure: [{kind:'mote'|'heart'|'chest', x, y, value}],
+//     stalls: [{x,y}] (six on a peddler island, one altar on a shrine),
 //     camps: [{x, y, spots: [{x,y}]}] where foes wait, nearest the start first, the last by the gates
-//     (normal and elite only; empty otherwise) }
+//     (camps, elite, gauntlet, trial and crumble; empty otherwise) }
 
 export function hashSeed(text) {
   let h = 2166136261;
@@ -34,7 +35,14 @@ export const randInt = (box, n) => Math.floor(random(box) * n);
 const between = (box, lo, hi) => lo + randInt(box, hi - lo + 1);
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-export function generateIsland({ seed, depth = 0, type = 'normal' }) {
+// How each kind of island is laid out. chain: blobs joined by bridges from the start up to the gates, with
+// islets beside them. round: one arena. small: a quiet clearing. run: a long chain to flee along.
+const LAYOUT = {
+  camps: 'chain', elite: 'chain', gauntlet: 'chain', trial: 'chain', crumble: 'run',
+  ambush: 'round', lair: 'round', boss: 'round', peddler: 'small', shrine: 'small', vault: 'small',
+};
+
+export function generateIsland({ seed, depth = 0, type = 'camps' }) {
   const box = { rng: hashSeed(`${seed}/${depth}/${type}`) };
   // A rare cramped layout has no room for an islet or two gates. Draw again from the same stream.
   for (;;) {
@@ -44,9 +52,11 @@ export function generateIsland({ seed, depth = 0, type = 'normal' }) {
 }
 
 function attempt(box, depth, type) {
-  const calm = type === 'boss' || type === 'peddler';
-  const w = calm ? 28 : between(box, 25, 30);
-  const h = type === 'boss' ? 34 : type === 'peddler' ? 30 : between(box, 32, 44);
+  const layout = LAYOUT[type];
+  const chain = layout === 'chain' || layout === 'run';
+  const first = depth === 0 && layout === 'chain';
+  const w = layout === 'run' ? 24 : chain ? between(box, 24, 28) : type === 'boss' ? 28 : 24;
+  const h = layout === 'run' ? 60 : first ? 30 : chain ? between(box, 32, 40) : type === 'boss' ? 32 : layout === 'round' ? 28 : 26;
   const tiles = new Array(w * h).fill('void');
   const map = { w, h, tiles };
   const set = (x, y, tile) => {
@@ -72,19 +82,21 @@ function attempt(box, depth, type) {
   };
 
   const centres = [];
-  if (type === 'boss') {
-    blob(w / 2 - 0.5, h / 2, 11, 13, 0.1);
-    centres.push({ x: Math.floor(w / 2), y: h - 9 }, { x: Math.floor(w / 2), y: 9 });
-  } else if (type === 'peddler') {
-    blob(w / 2 - 0.5, h / 2, 7, 8, 0.15);
-    centres.push({ x: Math.floor(w / 2), y: h / 2 + 5 }, { x: Math.floor(w / 2), y: h / 2 - 5 });
+  const mid = Math.floor(w / 2);
+  if (layout === 'round') {
+    const [rx, ry] = type === 'boss' ? [11, 12.5] : [9.5, 11];
+    blob(w / 2 - 0.5, h / 2, rx, ry, 0.12);
+    centres.push({ x: mid, y: Math.round(h / 2 + ry - 4) }, { x: mid, y: Math.round(h / 2 - ry + 5) });
+  } else if (layout === 'small') {
+    blob(w / 2 - 0.5, h / 2, 8, 7.5, 0.15);
+    centres.push({ x: mid, y: h / 2 + 5 }, { x: mid, y: h / 2 - 5 });
   } else {
     // A zigzag chain of blobs from the bottom up, which leaves open sky beside each one for islets.
-    const count = h >= 39 ? 5 : 4;
+    const count = layout === 'run' ? 8 : first ? 3 : h >= 37 ? 5 : 4;
     let side = random(box) < 0.5 ? 0 : 1;
     for (let i = 0; i < count; i++) {
-      const rx = between(box, 5, 7);
-      const ry = between(box, 4, 5);
+      const rx = layout === 'run' ? between(box, 3, 5) : between(box, 5, 7);
+      const ry = layout === 'run' ? 3 : between(box, 4, 5);
       const cy = Math.round(h - 2 - ry - ((h - 4 - 2 * ry) * i) / (count - 1));
       const cx = side ? between(box, w - rx - 6, w - rx - 2) : between(box, rx + 1, rx + 5);
       side = 1 - side;
@@ -112,11 +124,19 @@ function attempt(box, depth, type) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (open(x, y, 1)) roomy.push({ x, y });
   if (roomy.length < 20) return null;
   const top = roomy[0];
-  const second = roomy.find((t) => Math.abs(t.x - top.x) >= 5);
-  if (!second || second.y - top.y > h / 3) return null;
+  const second = roomy.find((t) => Math.abs(t.x - top.x) >= (layout === 'run' ? 4 : 5));
+  if (!second || second.y - top.y > (layout === 'run' ? 3 : h / 3)) return null;
   const gates = [top, second].sort((a, b) => a.x - b.x);
 
-  const keep = [start, ...gates];
+  const centre = (t) => ({ x: t.x + 0.5, y: t.y + 0.5 });
+  const treasure = [];
+  const stalls = [];
+  const cy = Math.floor(h / 2);
+  if (type === 'peddler') for (const [dx, dy] of [[-5, 1], [-3, -1], [0, -2], [3, -1], [5, 1], [0, 1]]) stalls.push(centre({ x: mid + dx, y: cy + dy }));
+  if (type === 'shrine') stalls.push(centre({ x: mid, y: cy - 1 }));
+  if (type === 'vault') [[-4, 0, 1], [0, -2, 2], [4, 0, 2]].forEach(([dx, dy, value]) => treasure.push({ kind: 'chest', ...centre({ x: mid + dx, y: cy + dy }), value }));
+
+  const keep = [start, ...gates, ...stalls.map((t) => ({ x: t.x - 0.5, y: t.y - 0.5 })), ...treasure.map((t) => ({ x: t.x - 0.5, y: t.y - 0.5 }))];
   const clearOfKeep = (x, y, r) => keep.every((k) => Math.max(Math.abs(k.x - x), Math.abs(k.y - y)) > r);
   // A hazard is only kept if every ground tile can still be walked to without touching rock or thorns.
   const hazard = (cells, tile) => {
@@ -134,13 +154,14 @@ function attempt(box, depth, type) {
       if (hazard(shape.map(([dx, dy]) => [at.x + dx, at.y + dy]), tile)) placed++;
     }
   };
-  if (!calm) {
+  if (chain) {
     scatter('rock', between(box, 2, 5), [[[0, 0]], [[0, 0], [1, 0]], [[0, 0], [0, 1]], [[0, 0], [1, 0], [0, 1], [1, 1]]]);
-    scatter('thorn', between(box, 1, 2) + Math.min(3, Math.floor(depth / 3)), [[[0, 0]], [[0, 0], [1, 0]], [[0, 0], [1, 0], [0, 1]]]);
-  } else if (type === 'boss') {
-    for (const [x, y] of [[8, 11], [19, 11], [8, 22], [19, 22]]) {
-      tiles[y * w + x] = 'rock';
-    }
+    if (!first) scatter('thorn', between(box, 1, 2) + Math.min(3, Math.floor(depth / 3)), [[[0, 0]], [[0, 0], [1, 0]], [[0, 0], [1, 0], [0, 1]]]);
+  } else if (layout === 'round') {
+    const [ox, oy] = type === 'boss' ? [6, 6] : [5, 5];
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) hazard([[mid - (sx < 0) + sx * ox, cy + sy * oy]], 'rock');
+  } else if (type === 'vault') {
+    scatter('thorn', 5, [[[0, 0]], [[0, 0], [1, 0]]]);
   }
 
   const vents = [];
@@ -149,8 +170,7 @@ function attempt(box, depth, type) {
     vents.push({ x: x + 0.5, y: y + 0.5 });
   };
 
-  const treasure = [];
-  const wanted = type === 'boss' ? 0 : type === 'peddler' ? 1 : between(box, 1, 3);
+  const wanted = layout === 'round' || type === 'vault' || type === 'shrine' ? 0 : type === 'peddler' || layout === 'run' ? 1 : between(box, 1, 3);
   let islets = 0;
   for (let tries = 0; tries < 300 && islets < wanted; tries++) {
     const size = between(box, 2, 3);
@@ -168,12 +188,9 @@ function attempt(box, depth, type) {
     // Every islet has its own vent, so a vent flight can never strand the hero there.
     const home = take();
     addVent(home.x, home.y);
-    const add = (kind, value) => {
-      const t = take();
-      treasure.push({ kind, x: t.x + 0.5, y: t.y + 0.5, value });
-    };
+    const add = (kind, value) => treasure.push({ kind, ...centre(take()), value });
     const roll = random(box);
-    if (roll < 0.2) add('chest', 1);
+    if (roll < 0.25) add('chest', 1);
     else if (roll < 0.45) add('heart', 1);
     const caches = Math.min(spots.length, between(box, 2, 3));
     for (let i = 0; i < caches; i++) add('mote', 3);
@@ -181,10 +198,10 @@ function attempt(box, depth, type) {
     const shore = gap.shore;
     if (random(box) < 0.5 && get(shore.x, shore.y) === 'ground' && clearOfKeep(shore.x, shore.y, 1)) addVent(shore.x, shore.y);
   }
-  if (type !== 'boss' && !islets) return null;
+  if (wanted && !islets && type !== 'crumble') return null;
   if (type === 'boss') {
-    addVent(5, Math.floor(h / 2));
-    addVent(w - 6, Math.floor(h / 2));
+    addVent(mid - 9, cy);
+    addVent(mid + 8, cy);
   }
 
   // Spawn points: farthest-point sampling over the main land, away from the start.
@@ -192,15 +209,15 @@ function attempt(box, depth, type) {
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       if (get(x, y) === 'ground' && main[y * w + x] && open(x, y, 1) && Math.hypot(x - start.x, y - start.y) >= 6) {
-        ground.push({ x, y, d: Math.hypot(x - start.x, y - start.y) });
+        ground.push({ x, y });
       }
     }
   }
-  if (ground.length < (type === 'peddler' ? 4 : 16)) return null;
+  if (ground.length < (layout === 'small' ? 4 : 16)) return null;
   const spawns = [];
   let next = ground[randInt(box, ground.length)];
   for (let i = 0; i < 24 && next; i++) {
-    spawns.push({ x: next.x + 0.5, y: next.y + 0.5 });
+    spawns.push(centre(next));
     let best = null;
     for (const t of ground) {
       t.near = Math.min(i ? t.near : Infinity, Math.hypot(t.x - next.x, t.y - next.y));
@@ -209,26 +226,30 @@ function attempt(box, depth, type) {
     next = best;
   }
 
-  const centre = (t) => ({ x: t.x + 0.5, y: t.y + 0.5 });
+  // Loot to be tempted by, on the way out of a crumbling island: off to the side, and never by the gates.
+  if (layout === 'run') {
+    const loot = ground.filter((t) => t.y > gates[1].y + 6 && t.y > gates[0].y + 6);
+    for (let i = 0; i < 14 && loot.length; i++) {
+      const [t] = loot.splice(randInt(box, loot.length), 1);
+      treasure.push({ kind: i === 0 ? 'chest' : i === 1 ? 'heart' : 'mote', ...centre(t), value: i === 0 ? 2 : i === 1 ? 1 : 4 });
+    }
+  }
+
   // Camps: roomy ground around each blob past the first, far enough from the start to be asleep on arrival.
   const camps = [];
-  for (const c of calm ? [] : centres.slice(1)) {
+  const away = first ? 8 : 9;
+  for (const c of chain ? centres.slice(1) : []) {
     const spots = [];
     for (let y = Math.floor(c.y - 5); y <= c.y + 5; y++) {
       for (let x = Math.floor(c.x - 5); x <= c.x + 5; x++) {
         if (!open(x, y, 1) || !main[y * w + x]) continue;
-        if (Math.hypot(x - c.x, y - c.y) <= 5 && Math.hypot(x - start.x, y - start.y) >= 9) spots.push(centre({ x, y }));
+        if (Math.hypot(x - c.x, y - c.y) <= 5 && Math.hypot(x - start.x, y - start.y) >= away) spots.push(centre({ x, y }));
       }
     }
     if (spots.length >= 6) camps.push({ ...centre(c), spots });
   }
-  if (!calm && !camps.length) return null;
-  const stalls = [];
-  if (type === 'peddler') {
-    const mid = Math.floor(h / 2);
-    for (const dx of [-5, -2, 2, 5]) stalls.push({ x: Math.floor(w / 2) + dx + 0.5, y: mid + (Math.abs(dx) > 2 ? 1.5 : -0.5) });
-  }
-  const boss = { x: w / 2, y: type === 'boss' ? 10.5 : gates[0].y + 2.5 };
+  if (chain && camps.length < (first ? 2 : 1)) return null;
+  const boss = { x: w / 2, y: layout === 'round' ? centres[1].y + 1.5 : gates[0].y + 2.5 };
 
   return {
     type, w, h, tiles,

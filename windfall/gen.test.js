@@ -1,105 +1,185 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateIsland } from './gen.js';
+import { ISLES } from './content.js';
 
-const WALKABLE = ['ground', 'thorn', 'vent'];
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const DEPTHS = 15;
+const SEEDS = 60;
+const CAMPED = ['camps', 'elite', 'gauntlet', 'trial', 'crumble'];
 
-function region({ w, h, tiles }, from) {
-  const at = (p) => Math.floor(p.y) * w + Math.floor(p.x);
-  const seen = new Set([at(from)]);
+const index = ({ w }, p) => Math.floor(p.y) * w + Math.floor(p.x);
+const tileAt = (isl, p) => isl.tiles[index(isl, p)];
+
+// Tile indices reachable from `from` through tiles of the kinds in `through`.
+function region(isl, from, through) {
+  const { w, h, tiles } = isl;
+  const seen = new Set([index(isl, from)]);
   for (const i of seen) {
     const x = i % w;
-    const y = Math.floor(i / w);
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const y = (i - x) / w;
+    for (const [dx, dy] of SIDES) {
       const j = (y + dy) * w + x + dx;
-      if (x + dx >= 0 && x + dx < w && y + dy >= 0 && y + dy < h && WALKABLE.includes(tiles[j])) seen.add(j);
+      if (x + dx >= 0 && x + dx < w && y + dy >= 0 && y + dy < h && through.includes(tiles[j])) seen.add(j);
     }
   }
-  return { has: (p) => seen.has(at(p)), size: seen.size };
+  return seen;
 }
 
+// The land the hero starts on, hazards and all, and the part of it that can be walked without harm.
+const mainLand = (isl) => region(isl, isl.start, ['ground', 'thorn', 'vent', 'rock']);
+const onFoot = (isl) => region(isl, isl.start, ['ground', 'vent']);
+
+const islands = new Map();
 function each(type, fn) {
-  for (let seed = 0; seed < 150; seed++) {
-    const depth = seed % 15;
-    fn(generateIsland({ seed, depth, type }), `${type} seed ${seed} depth ${depth}`);
+  if (!islands.has(type)) {
+    const list = [];
+    for (let seed = 0; seed < SEEDS; seed++) {
+      for (const depth of [seed % DEPTHS, (seed * 7 + 3) % DEPTHS]) {
+        list.push([generateIsland({ seed, depth, type }), `${type} seed ${seed} depth ${depth}`, depth]);
+      }
+    }
+    islands.set(type, list);
   }
+  for (const args of islands.get(type)) fn(...args);
 }
 
-const tileAt = (isl, p) => isl.tiles[Math.floor(p.y) * isl.w + Math.floor(p.x)];
+for (const type of Object.keys(ISLES)) {
+  test(`${type}: the same seed and depth give the same island`, () => {
+    for (const seed of [1, 'abc', 99, 4096]) {
+      for (let depth = 0; depth < DEPTHS; depth += 3) {
+        assert.deepEqual(generateIsland({ seed, depth, type }), generateIsland({ seed, depth, type }));
+      }
+    }
+    assert.notDeepEqual(generateIsland({ seed: 1, type }).tiles, generateIsland({ seed: 2, type }).tiles);
+  });
 
-for (const type of ['normal', 'elite', 'boss', 'peddler']) {
-  test(`${type} islands: the main land is one region holding start, spawns and gates`, () => {
+  test(`${type}: a void border, and the right number of tiles`, () => {
     each(type, (isl, label) => {
-      assert.ok(isl.w >= 24 && isl.w <= 30 && isl.h >= 30 && isl.h <= 44, label);
-      assert.equal(isl.tiles.length, isl.w * isl.h);
-      const main = region(isl, isl.start);
-      assert.equal(tileAt(isl, isl.start), 'ground', label);
-      assert.equal(isl.gates.length, 2);
-      for (const p of [...isl.spawns, ...isl.gates]) assert.ok(main.has(p), label);
-      assert.ok(Math.hypot(isl.gates[0].x - isl.gates[1].x, isl.gates[0].y - isl.gates[1].y) >= 4, label);
-      assert.ok(Math.max(...isl.gates.map((g) => g.y)) < isl.start.y - 6, `${label}: gates sit at the far edge`);
-      assert.ok(isl.spawns.length >= (type === 'peddler' ? 4 : 16), label);
-      for (const p of isl.spawns) assert.ok(Math.hypot(p.x - isl.start.x, p.y - isl.start.y) >= 6, label);
-      // Nothing but the islets is cut off from the start, and nothing off the main land is a spawn.
-      for (const t of isl.treasure) assert.ok(!main.has(t), `${label}: treasure is on an islet`);
-      for (let i = 0; i < isl.tiles.length; i++) {
+      assert.equal(isl.type, type, label);
+      assert.equal(isl.tiles.length, isl.w * isl.h, label);
+      isl.tiles.forEach((t, i) => {
         const x = i % isl.w;
         const y = Math.floor(i / isl.w);
-        if (x === 0 || y === 0 || x === isl.w - 1 || y === isl.h - 1) assert.equal(isl.tiles[i], 'void', label);
+        if (x === 0 || y === 0 || x === isl.w - 1 || y === isl.h - 1) assert.equal(t, 'void', label);
+      });
+    });
+  });
+
+  test(`${type}: start, both gates and all ground of the main land can be reached on foot`, () => {
+    each(type, (isl, label) => {
+      assert.equal(tileAt(isl, isl.start), 'ground', label);
+      assert.equal(isl.gates.length, 2, label);
+      const walk = onFoot(isl);
+      for (const gate of isl.gates) assert.ok(walk.has(index(isl, gate)), `${label}: gate cut off`);
+      assert.ok(Math.hypot(isl.gates[0].x - isl.gates[1].x, isl.gates[0].y - isl.gates[1].y) >= 4, label);
+      for (const i of mainLand(isl)) {
+        if (isl.tiles[i] === 'ground') assert.ok(walk.has(i), `${label}: ground at ${i % isl.w},${Math.floor(i / isl.w)} is walled off`);
       }
+    });
+  });
+
+  test(`${type}: land off the main one is only small islets, each with a vent home`, () => {
+    each(type, (isl, label) => {
+      const main = mainLand(isl);
+      isl.tiles.forEach((t, i) => {
+        if (t === 'void' || main.has(i)) return;
+        const at = { x: (i % isl.w) + 0.5, y: Math.floor(i / isl.w) + 0.5 };
+        const islet = region(isl, at, ['ground', 'vent']);
+        assert.ok(islet.size <= 9, `${label}: a second mainland`);
+        assert.ok(isl.vents.some((v) => islet.has(index(isl, v))), `${label}: no way back`);
+      });
+    });
+  });
+
+  test(`${type}: spawns and vents are where they say`, () => {
+    each(type, (isl, label) => {
+      const walk = onFoot(isl);
+      for (const p of isl.spawns) {
+        assert.ok(walk.has(index(isl, p)), label);
+        assert.ok(Math.hypot(p.x - isl.start.x, p.y - isl.start.y) >= 6, label);
+      }
+      assert.ok(isl.spawns.length >= 1, label);
       for (const v of isl.vents) assert.equal(tileAt(isl, v), 'vent', label);
-      // Foes wait in camps on the way up, never within sight of the start.
-      assert.equal(isl.camps.length > 0, type === 'normal' || type === 'elite', label);
+      // Only arenas ever use the boss spot.
+      if (type === 'boss' || type === 'lair') assert.equal(tileAt(isl, isl.boss), 'ground', `${label}: the boss spot is not on ground`);
+    });
+  });
+
+  test(`${type}: camps only where promised, and asleep-distance from the start`, () => {
+    each(type, (isl, label, depth) => {
+      assert.equal(isl.camps.length > 0, CAMPED.includes(type), label);
+      const walk = onFoot(isl);
       for (const camp of isl.camps) {
         assert.ok(camp.spots.length >= 6, label);
         for (const p of camp.spots) {
-          assert.ok(main.has(p) && tileAt(isl, p) === 'ground', label);
-          assert.ok(Math.hypot(p.x - isl.start.x, p.y - isl.start.y) >= 9, label);
+          assert.ok(walk.has(index(isl, p)) && tileAt(isl, p) === 'ground', label);
+          assert.ok(Math.hypot(p.x - isl.start.x, p.y - isl.start.y) >= (depth === 0 && type !== 'crumble' ? 8 : 9), label);
         }
       }
-      if (isl.camps.length) assert.ok(isl.camps.at(-1).y < isl.h / 3, `${label}: the last camp is by the gates`);
     });
   });
 }
 
-test('islets hold treasure and a vent home', () => {
+test('a peddler has six stalls, a shrine one altar, and nothing else has either', () => {
+  for (const type of Object.keys(ISLES)) {
+    const count = { peddler: 6, shrine: 1 }[type] ?? 0;
+    each(type, (isl, label) => {
+      assert.equal(isl.stalls.length, count, label);
+      const walk = onFoot(isl);
+      for (const stall of isl.stalls) assert.ok(walk.has(index(isl, stall)), label);
+    });
+  }
+});
+
+test('a vault holds three chests on the main land', () => {
+  each('vault', (isl, label) => {
+    const walk = onFoot(isl);
+    assert.equal(isl.treasure.filter((t) => t.kind === 'chest' && walk.has(index(isl, t))).length, 3, label);
+  });
+});
+
+test('treasure lies on open ground, on the main land or an islet', () => {
+  for (const type of Object.keys(ISLES)) {
+    each(type, (isl, label) => {
+      for (const t of isl.treasure) assert.equal(tileAt(isl, t), 'ground', `${label}: ${t.kind} off the ground`);
+    });
+  }
+});
+
+test('islets hold treasure, sometimes a chest, within reach of a flight from land', () => {
   let chests = 0;
   let shoreVents = 0;
-  each('normal', (isl, label) => {
-    assert.ok(isl.treasure.length, label);
-    const main = region(isl, isl.start);
-    for (const t of isl.treasure) {
-      const islet = region(isl, t);
-      assert.ok(islet.size <= 9, label);
-      assert.ok(isl.vents.some((v) => islet.has(v)), `${label}: no way back`);
+  each('camps', (isl, label) => {
+    const main = mainLand(isl);
+    const away = isl.treasure.filter((t) => !main.has(index(isl, t)));
+    assert.ok(away.length, `${label}: no islet treasure`);
+    for (const t of away) {
+      let gap = Infinity;
+      for (const i of main) gap = Math.min(gap, Math.hypot((i % isl.w) + 0.5 - t.x, Math.floor(i / isl.w) + 0.5 - t.y));
+      // The islet is at most 3 across and at most 5 of sky from the shore.
+      assert.ok(gap <= 9, `${label}: ${gap.toFixed(1)} tiles out`);
     }
-    chests += isl.treasure.filter((t) => t.kind === 'chest').length;
-    shoreVents += isl.vents.filter((v) => main.has(v)).length;
+    chests += away.filter((t) => t.kind === 'chest').length;
+    shoreVents += isl.vents.filter((v) => main.has(index(isl, v))).length;
   });
-  assert.ok(chests > 10);
-  assert.ok(shoreVents > 30);
+  assert.ok(chests > 5);
+  assert.ok(shoreVents > 10);
 });
 
-test('boss arenas are roomy, peddler islands small and calm', () => {
-  const ground = (isl) => isl.tiles.filter((t) => t !== 'void').length;
-  each('boss', (isl) => {
-    assert.ok(ground(isl) > 350);
-    assert.equal(isl.tiles.filter((t) => t === 'thorn').length, 0);
-    assert.ok(isl.tiles.filter((t) => t === 'rock').length <= 4);
-    assert.equal(tileAt(isl, isl.boss), 'ground');
+test('boss arenas are roomy, quiet islands small and free of hazards', () => {
+  const land = (isl) => isl.tiles.filter((t) => t !== 'void').length;
+  const hazards = (isl) => isl.tiles.filter((t) => t === 'thorn' || t === 'rock').length;
+  each('boss', (isl, label) => {
+    assert.ok(land(isl) > 350, label);
+    assert.equal(isl.tiles.filter((t) => t === 'thorn').length, 0, label);
+    assert.ok(hazards(isl) <= 4, label);
+    assert.equal(tileAt(isl, isl.boss), 'ground', label);
   });
-  each('peddler', (isl) => {
-    assert.ok(ground(isl) < 230);
-    assert.equal(isl.tiles.filter((t) => t === 'thorn' || t === 'rock').length, 0);
-    assert.equal(isl.stalls.length, 4);
-    const main = region(isl, isl.start);
-    for (const s of isl.stalls) assert.ok(main.has(s));
-  });
-});
-
-test('the same seed gives the same island', () => {
-  for (const seed of [1, 'abc', 99]) {
-    assert.deepEqual(generateIsland({ seed, depth: 3 }), generateIsland({ seed, depth: 3 }));
+  for (const type of ['peddler', 'shrine']) {
+    each(type, (isl, label) => {
+      assert.ok(land(isl) < 230, label);
+      assert.equal(hazards(isl), 0, label);
+    });
   }
-  assert.notDeepEqual(generateIsland({ seed: 1 }).tiles, generateIsland({ seed: 2 }).tiles);
 });

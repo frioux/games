@@ -1,15 +1,27 @@
 // Everything persisted lives under one localStorage key. Missing, blocked or corrupt storage is ignored.
+import { FEATS, HEADWINDS, ISLANDS_PER_SKY, UNLOCKS } from './content.js';
+
 const KEY = 'windfall.v1';
 
 const data = {
   muted: false,
   hinted: false,
   bestDepth: 0,
+  // How many islands a sky had, its keeper's included, when bestDepth was counted.
+  skySize: ISLANDS_PER_SKY + 1,
   bestScore: 0,
   wins: 0,
   runs: 0,
   daily: { results: {}, lastDate: null, streak: 0 },
-  codex: { weapons: [], charms: [] },
+  codex: { weapons: [], charms: [], evolved: [], foes: [] },
+  // Feathers to spend, what they have bought, feats done, and tips already shown.
+  feathers: 0,
+  unlocks: [],
+  feats: [],
+  tips: [],
+  // The headwinds chosen for the next run, and the most ever won with.
+  tier: 0,
+  topTier: 0,
 };
 
 const object = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
@@ -34,9 +46,59 @@ try {
     streak: count(daily.streak),
   };
   const codex = object(saved.codex);
-  data.codex = { weapons: names(codex.weapons), charms: names(codex.charms) };
+  data.codex = { weapons: names(codex.weapons), charms: names(codex.charms), evolved: names(codex.evolved), foes: names(codex.foes) };
+  // Someone who played before there were feathers has earned some.
+  data.feathers = saved.feathers === undefined && data.runs ? 15 + Math.min(15, data.bestDepth) * 4 + Math.min(3, data.wins) * 25 : count(saved.feathers);
+  data.unlocks = names(saved.unlocks).filter((id) => UNLOCKS[id]);
+  data.feats = names(saved.feats).filter((id) => FEATS[id]);
+  data.tips = names(saved.tips);
+  data.bestDepth = resized(data.bestDepth, count(saved.skySize) || 5);
+  data.topTier = Math.min(HEADWINDS.length, count(saved.topTier));
+  data.tier = Math.min(tiersOpen(), count(saved.tier));
 } catch {
   // Unreadable storage: start fresh.
+}
+
+// Skies have grown since the first runs. The same place in a longer sky: a keeper is still its keeper.
+function resized(depth, was) {
+  const now = ISLANDS_PER_SKY + 1;
+  if (!depth || was === now) return depth;
+  const sky = Math.floor((depth - 1) / was);
+  const island = ((depth - 1) % was) + 1;
+  return Math.min(3, sky) * now + (island === was ? now : Math.min(island, now - 1));
+}
+
+// Headwinds open one at a time: the first after a win, the next after winning with that one.
+export function tiersOpen() {
+  return data.wins ? Math.min(HEADWINDS.length, data.topTier + 1) : 0;
+}
+
+export const tier = () => data.tier;
+export function setTier(n) {
+  data.tier = Math.max(0, Math.min(tiersOpen(), n));
+  save();
+}
+
+export const feathers = () => data.feathers;
+export const unlocks = () => data.unlocks;
+export const feats = () => data.feats;
+
+/** Spends feathers on an unlock. Returns false if it is owned, out of reach or not open yet. */
+export function buy(id) {
+  const { price, needs } = UNLOCKS[id];
+  if (data.unlocks.includes(id) || data.feathers < price || (needs && !data.unlocks.includes(needs))) return false;
+  data.feathers -= price;
+  data.unlocks.push(id);
+  save();
+  return true;
+}
+
+/** True the first time it is asked about a tip, and never again. */
+export function firstTime(tip) {
+  if (data.tips.includes(tip)) return false;
+  data.tips.push(tip);
+  save();
+  return true;
 }
 
 function save() {
@@ -61,23 +123,35 @@ export function setHinted() {
 
 export const records = () => ({ bestDepth: data.bestDepth, bestScore: data.bestScore, wins: data.wins, runs: data.runs });
 
+/** Whether this player has yet to fell a keeper. */
+export const fledgling = () => !data.feats.includes('keeper') && data.bestDepth <= ISLANDS_PER_SKY + 1;
+
 export function countRun() {
   data.runs++;
   save();
 }
 
-/** Records a finished run and says which bests it beat. `depth` counts islands from 1. */
-export function recordRun({ score, depth, won }) {
+/**
+ * Records a finished run. `depth` counts islands from 1, `stats` are the engine's, `pay` the feathers it earned.
+ * Says which bests it beat, which feats it did for the first time, and the feathers banked in all.
+ */
+export function recordRun({ score, depth, stats, pay }) {
+  const { won, tier: ran } = stats;
   const best = { score: score > data.bestScore, depth: depth > data.bestDepth };
+  const done = Object.keys(FEATS).filter((id) => !data.feats.includes(id) && FEATS[id].done(stats));
+  const total = pay + done.reduce((sum, id) => sum + FEATS[id].pay, 0);
+  data.feats.push(...done);
+  data.feathers += total;
+  if (won) data.topTier = Math.max(data.topTier, ran);
   data.bestScore = Math.max(data.bestScore, score);
   data.bestDepth = Math.max(data.bestDepth, depth);
   if (won) data.wins++;
   save();
-  return best;
+  return { best, feats: done, feathers: total };
 }
 
 export const codex = () => data.codex;
-/** `shelf` is 'weapons' or 'charms'. */
+/** `shelf` is 'weapons', 'charms', 'evolved' or 'foes'. */
 export function discover(shelf, id) {
   if (data.codex[shelf].includes(id)) return;
   data.codex[shelf].push(id);

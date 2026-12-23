@@ -32,13 +32,9 @@
       <h2>Live demo</h2>
       <div class="controls">
         <select id="weapon"></select>
+        <select id="scene"><option value="">Staged scene</option></select>
         <select id="sky"><option value="0">Dawn Reach</option><option value="1">Storm Belt</option><option value="2">Night Crown</option></select>
         <button id="run">New run</button>
-        <button id="boss">Boss</button>
-        <button id="crowd">Crowd</button>
-        <button id="elites">Elites</button>
-        <button id="clear">Clear island</button>
-        <button id="shop">Peddler</button>
         <button id="wings">Wings</button>
         <button id="charms">All charms</button>
         <label><input type="checkbox" id="bot" checked> bot</label>
@@ -50,14 +46,16 @@
     </section>
   </main>
   <script type="module">
-    import { drawCreature, drawHeroScene, drawIcon, setTint } from './art.js';
+    import { drawHeroScene, drawIcon } from './art.js';
+    import { setTint } from './brush.js';
+    import { drawCreature } from './creatures.js';
     import { createView } from './view.js';
-    import { BOSSES, CHARMS, CREATURES, REWARDS, WEAPONS } from './content.js';
+    import { BARGAINS, BOSSES, CHARMS, CREATURES, FAMILIES, ISLES, REWARDS, SHOP, TWISTS, WEAPONS } from './content.js';
     import { TICK, addEnemy, choose, createRun, loadIsland, step } from './engine.js';
     import { generateIsland } from './gen.js';
 
     // ?only=hero|icons|creatures|demo shows one section.
-    // Demo shortcuts for screenshots: &sky=1&weapon=storm&scene=boss|crowd|elites|clear|shop&wings=1&warp=seconds&still=1&stick=1
+    // Demo shortcuts for screenshots: &sky=1&weapon=storm&level=4&scene=<id>&wings=1&charms=1&warp=seconds&still=1&stick=1
     const q = new URLSearchParams(location.search);
     const only = q.get('only');
     if (only) for (const s of document.querySelectorAll('section')) if (s.dataset.id !== only) s.remove();
@@ -76,9 +74,11 @@
     }
 
     if ($('icons')) {
+      const weapons = Object.keys(WEAPONS);
       const kinds = {
-        weapon: Object.keys(WEAPONS), charm: Object.keys(CHARMS), reward: Object.keys(REWARDS),
-        shop: ['heart', 'charm', 'hone'], ui: ['heart', 'heartEmpty', 'mote', 'dash', 'unknown', 'pause', 'sound', 'muted'],
+        weapon: weapons, evolved: weapons, surge: weapons, charm: Object.keys(CHARMS), family: Object.keys(FAMILIES),
+        isle: Object.keys(ISLES), reward: Object.keys(REWARDS), bargain: Object.keys(BARGAINS),
+        shop: [...Object.keys(SHOP), 'charm'], ui: ['heart', 'heartEmpty', 'mote', 'dash', 'unknown', 'pause', 'sound', 'muted'],
         creature: [...Object.keys(CREATURES), ...Object.keys(BOSSES)],
       };
       for (const [kind, ids] of Object.entries(kinds)) {
@@ -93,12 +93,15 @@
     }
 
     if ($('creatures')) {
-      const variants = [['idle', 'chase', 1, null], ['windup', 'windup', 1, null], ['hit', 'chase', 1, 'flash'], ['slowed', 'chase', 1, 'slow'], ['burning', 'chase', 1, 'burn']];
+      // How many tiles across each boss's picture must be to hold horns, wings and all.
+      const SPAN = { roc: 6.8, stag: 6.4, thunderhead: 5, twins: 3.8, crown: 5.6, moth: 6, queen: 3.8, anvil: 4, wraith: 4.2 };
+      const variants = [['idle', 'chase', 1, null], ['windup', 'windup', 1, null], ['stunned', 'stunned', 1, null], ['hit', 'chase', 1, 'flash'], ['slowed', 'chase', 1, 'slow'], ['burning', 'chase', 1, 'burn']];
+      const bossVariants = [['phase 1', 'chase', 1, null], ['phase 2', 'chase', 2, null], ['phase 3', 'chase', 3, null], ['casting', 'windup', 2, null], ['rushing', 'charge', 2, null], ['resting', 'recover', 1, null]];
       for (const id of [...Object.keys(CREATURES), ...Object.keys(BOSSES)]) {
         const boss = Boolean(BOSSES[id]);
-        const list = boss ? [['phase 1', 'chase', 1, null], ['phase 2', 'chase', 2, null], ['casting', 'windup', 2, null]] : variants;
-        for (const [label, mode, phase, tint] of list) {
-          figure($('creatures'), `${id} ${label}`, boss ? 170 : 66, (canvas) => {
+        const extra = { mole: [['digging', 'dig', 1, null]], gazer: [['staring', 'beam', 1, null]] }[id] ?? [];
+        for (const [label, mode, phase, tint] of boss ? bossVariants : [...variants, ...extra]) {
+          figure($('creatures'), `${id} ${label}`, boss ? 150 : 66, (canvas) => {
             const c = canvas.getContext('2d');
             const S = canvas.width;
             live.push((t) => {
@@ -106,7 +109,7 @@
               c.fillStyle = '#8fd44f';
               c.fillRect(0, 0, S, S);
               c.translate(S / 2, S / 2);
-              const unit = S / (boss ? { roc: 6.8, thunderhead: 4.8, crown: 6 }[id] * BOSSES[id].r / 1.2 : 1.9);
+              const unit = S / (boss ? SPAN[id] : 1.9);
               c.scale(unit, unit);
               const r = boss ? BOSSES[id].r : CREATURES[id].r;
               setTint(tint);
@@ -123,6 +126,9 @@
     let view = null;
     const keys = new Set();
     let pressedDash = false;
+    let pressedSurge = false;
+    let scene = null;
+    let clock = 0;
     let botDash = 0;
     let gateTimer = 0;
 
@@ -131,92 +137,259 @@
     }
 
     function newRun() {
+      scene = null;
       state = createRun({ seed: q.get('seed') ?? Math.random(), weapon: $('weapon').value });
       state.progress.sky = Number($('sky').value);
       view.reset(state);
-      if (state.progress.sky) jump('normal', [['mite', 'mite', 'spitter', 'gull']]);
+      if (state.progress.sky) arena({ sky: state.progress.sky, type: 'camps', waves: [['mite', 'mite', 'spitter', 'gull']] });
     }
 
-    function jump(type, waves, depthSky = Number($('sky').value)) {
-      state.progress.sky = depthSky;
+    // Load a fresh island of a kind, stand the hero somewhere sensible, and forget any menu.
+    function arena({ sky = 0, type = 'lair', boss = null, trial = null, waves = [], seed = 7, at = 'middle' }) {
+      state.progress.sky = sky;
       state.progress.island = type === 'boss' ? 4 : 1;
       state.offer = null;
-      const island = generateIsland({ seed: Math.floor(Math.random() * 1e9), depth: depthSky * 5 + state.progress.island, type });
-      loadIsland(state, island, { reward: type === 'boss' ? 'boss' : type === 'peddler' ? 'peddler' : 'charm', waves });
+      const island = generateIsland({ seed, depth: sky * 5 + state.progress.island, type });
+      loadIsland(state, island, { isle: type, reward: 'charm', family: 'ember', boss, trial, waves });
+      const h = state.hero;
+      if (at === 'middle') {
+        const spots = state.map.spawns.length ? state.map.spawns : [h];
+        const far = (p) => Math.hypot(p.x - state.map.w / 2, p.y - state.map.h / 2);
+        const spot = spots.reduce((a, b) => (far(b) < far(a) ? b : a));
+        h.x = h.lastGround.x = spot.x;
+        h.y = h.lastGround.y = spot.y;
+      }
       // loadIsland is meant for tests, so its own events are replayed by hand.
       feed(state.events.splice(0));
     }
 
     // Walkers must be placed on land; pull the spot toward the hero until it is.
-    function put(kind, x, y, extra) {
+    function place(kind, dx, dy, extra = {}) {
       const { map, hero: h } = state;
-      const land = () => CREATURES[kind].flying || map.tiles[Math.floor(y) * map.w + Math.floor(x)] === 'ground';
-      for (let i = 0; i < 12 && !land(); i++) {
+      let x = h.x + dx;
+      let y = h.y + dy;
+      const flies = (CREATURES[kind] ?? BOSSES[kind]).flying;
+      for (let i = 0; i < 12 && !flies && map.tiles[Math.floor(y) * map.w + Math.floor(x)] !== 'ground'; i++) {
         x += (h.x - x) * 0.15;
         y += (h.y - y) * 0.15;
       }
-      addEnemy(state, kind, x, y, extra);
+      return addEnemy(state, kind, x, y, extra);
     }
 
-    const around = (kind, n, radius, extra) => {
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2 + 0.3;
-        const x = state.hero.x + Math.cos(a) * radius;
-        const y = state.hero.y + Math.sin(a) * radius;
-        put(kind, x, y, extra);
+    const around = (kinds, radius, extra) => kinds.map((kind, i) => {
+      const a = (i / kinds.length) * Math.PI * 2 + 0.3;
+      return place(kind, Math.cos(a) * radius, Math.sin(a) * radius * 1.2, extra);
+    });
+
+    // Foes that last, so that a weapon has something to show itself on.
+    const dummies = (radius = 3.2) => {
+      const foes = around(['mite', 'ram', 'spitter', 'mite', 'shellback', 'splitter', 'mite', 'lobber'], radius, { hp: 4000, maxHp: 4000, cool: 99 });
+      posts = foes.map((e) => ({ e, x: e.x, y: e.y }));
+    };
+
+    // Keep the targets where they were set down, so that there is room to see what strikes them.
+    let posts = [];
+    const hold = () => {
+      for (const { e, x, y } of posts) Object.assign(e, { x, y, kx: 0, ky: 0, thrown: false, cool: 99 });
+    };
+
+    const orbit = (r, speed = 2.2) => (t) => ({ mx: Math.cos(t * speed) * r, my: Math.sin(t * speed) * r });
+    const still = () => ({ mx: 0, my: 0 });
+    const gate = (dx, isle, reward, extra) => ({
+      x: state.hero.x + dx, y: state.hero.y - 4, r: 0.7, isle, reward, family: null, trial: null, boss: null,
+      danger: ISLES[isle].danger, open: 1, armed: false, ...extra,
+    });
+
+    // id -> {name, build(), input(t), before(t), surge}
+    const SCENES = {};
+    for (const [id, w] of Object.entries(WEAPONS)) {
+      for (const level of [1, 4]) {
+        const input = id === 'lens' ? still : id === 'lance' || id === 'nettle' ? orbit(0.7, 1.6) : orbit(0.6, 2.6);
+        const build = (radius) => () => {
+          arena({});
+          state.hero.weapon = { id, level };
+          dummies(radius ?? (id === 'blades' || id === 'sickle' ? 2 : 3.2));
+        };
+        SCENES[`${id}-${level}`] = { name: `${w.name} level ${level}`, build: build(), input, before: hold };
+        SCENES[`surge-${id}-${level}`] = { name: `Surge: ${w.surge[level === 4 ? 1 : 0].name}`, build: build(3.6), input, before: hold, surge: true };
       }
-    };
-
-    // Start the hero in the middle of an island for the showcase scenes.
-    function centre() {
-      const { map, hero: h } = state;
-      const spot = map.spawns.reduce((best, p) => (Math.hypot(p.x - map.w / 2, p.y - map.h / 2) < Math.hypot(best.x - map.w / 2, best.y - map.h / 2) ? p : best), map.spawns[0]);
-      h.x = h.lastGround.x = spot.x;
-      h.y = h.lastGround.y = spot.y;
+    }
+    Object.assign(SCENES, {
+      telegraphs: {
+        name: 'Every warning',
+        build() {
+          arena({});
+          const h = state.hero;
+          const t = (shape, attack, dx, dy, extra) => ({ id: attack, shape, attack, owner: 0, progress: 0.6, dur: 1e9, hurts: true, x: h.x + dx, y: h.y + dy, ...extra });
+          const line = (attack, dx, dy, x2, y2, width, hurts = true) => t('line', attack, dx, dy, { x2: h.x + x2, y2: h.y + y2, width, hurts });
+          this.list = [
+            ...['bite', 'claw', 'blast', 'burst', 'erupt', 'slam', 'jump', 'strike', 'bolt', 'collapse', 'rockfall'].map((a, i) => t('circle', a, -3.6 + (i % 4) * 2.4, -7 + Math.floor(i / 4) * 2.4, { r: 1.05 })),
+            line('arc', -4.5, 1, 4.5, 1, 0.8), line('quake', -4.5, 2.4, 4.5, 2.4, 1.2), line('dart', -4.5, 3.8, 4.5, 3.8, 0.9),
+            line('rain', -4.5, 5.6, 4.5, 5.6, 2), line('charge', -4.5, 7.4, 1, 7.4, 1.1, false), line('spit', -4.5, 8.5, 2, 8.5, 0.4, false),
+            t('ring', 'wispring', 3.4, 7.6, { r: 1.4, inner: 0.4, hurts: false }),
+          ];
+        },
+        before() {
+          state.telegraphs = this.list.map((t) => ({ ...t, progress: (clock % 1.4) / 1.4 }));
+        },
+        input: still,
+      },
+      twists: {
+        name: 'Twists and states',
+        build() {
+          arena({});
+          const all = Object.keys(TWISTS);
+          all.forEach((twist, i) => place('ram', -3.3 + (i % 3) * 3.3, -6 + Math.floor(i / 3) * 2.2, { elite: i % 2 === 0, twists: i === 0 ? [twist, 'charged'] : [twist], cool: 99, hp: 500, maxHp: 900, shield: twist === 'shielded' ? 200 : 0 }));
+          const states = [{ frozen: 99 }, { stun: 99 }, { angry: 99 }, { buried: true }, { hidden: true }, { asleep: true }];
+          states.forEach((extra, i) => place(extra.buried ? 'mole' : extra.hidden ? 'shade' : 'ram', -3.3 + (i % 3) * 3.3, 2 + Math.floor(i / 3) * 2.4, { cool: 99, ...extra }));
+          this.fixed = state.enemies.map((e) => ({ e, x: e.x, y: e.y, buried: e.buried, hidden: e.hidden, frozen: e.frozen, stun: e.stun }));
+        },
+        before() {
+          for (const f of this.fixed) Object.assign(f.e, { x: f.x, y: f.y, buried: f.buried, hidden: f.hidden, frozen: f.frozen, stun: f.stun, mode: 'chase', cool: 99 });
+          state.telegraphs = [];
+          state.shots = state.shots.filter((b) => !b.hostile);
+        },
+        input: still,
+      },
+      beams: {
+        name: 'Gazer stare and hostile shots',
+        build() {
+          arena({});
+          place('gazer', -4, -4, { cool: 0 });
+          place('gazer', 4, -3, { cool: 0.4 });
+          around(['spitter', 'wisp', 'spitter', 'wisp'], 5, { cool: 0.3 });
+          place('crown', 0, -7, { guard: 99, hp: 30000 });
+        },
+        input: orbit(0.8, 1.3),
+      },
+      flow: {
+        name: 'Cyclone flow',
+        build() {
+          arena({});
+          dummies(5);
+        },
+        before() {
+          Object.assign(state.hero, { flow: 100, flowTier: 4, flowRest: 9 });
+        },
+        input: orbit(1, 1.5),
+      },
+      company: {
+        name: 'Friends, halo, double and blessings',
+        build() {
+          arena({});
+          Object.assign(state.hero.charms, { sprite: 2, pup: 1, halo: 1, secondsun: 1, afterimage: 1, aegis: 1, slipstream: 2, emberwake: 1 });
+          state.hero.aegis = true;
+          state.hero.motes = 60;
+          dummies(5);
+        },
+        before(t) {
+          Object.assign(state.hero, { focus: 2, encore: 2 });
+          if (t % 0.9 < TICK) this.dash = true;
+        },
+        input: orbit(0.8, 1.8),
+      },
+      dark: {
+        name: 'Darkness',
+        build() {
+          arena({ sky: 2 });
+          state.weather = null;
+          around(['shade', 'spitter', 'gazer', 'mite', 'mite'], 3.5, { cool: 0.5 });
+          place('wraith', 4, -7, {});
+          place('spitter', -5, -6, { cool: 0.2 });
+          state.pickups.push({ id: 9001, kind: 'chest', x: state.hero.x - 4, y: state.hero.y + 6, r: 0.45, value: 2, cache: true, v: 2 });
+          state.gates = [gate(3, 'lair', null, { y: state.hero.y - 8, boss: 'wraith' })];
+        },
+        input: orbit(0.5),
+      },
+      crumble: {
+        name: 'Crumbling island',
+        build() {
+          arena({ type: 'crumble', at: 'start', waves: [['mite', 'mite']] });
+        },
+        input: (t) => ({ mx: Math.sin(t) * 0.3, my: t < 5 ? -0.25 : -0.5 }),
+      },
+      gust: {
+        name: 'Gust',
+        build() {
+          arena({});
+          dummies(4);
+        },
+        before() {
+          state.weather = { kind: 'gust', phase: clock % 3 < 1.3 ? 'warn' : 'on', dx: 0.94, dy: 0.34, left: 1 };
+        },
+        input: orbit(0.5),
+      },
+      storm: {
+        name: 'Storm',
+        build() {
+          arena({ sky: 1 });
+          around(['coil', 'coil', 'drum', 'mite'], 4, { cool: 0.6 });
+          state.weather = { kind: 'storm', phase: 'calm', left: 0.3, dx: 0, dy: 0 };
+        },
+        input: orbit(0.6),
+      },
+      eclipse: {
+        name: 'Eclipse',
+        build() {
+          arena({ sky: 2 });
+          around(['shade', 'mite', 'mite'], 3.5, {});
+        },
+        before() {
+          state.weather = { kind: 'eclipse', phase: 'on', dx: 0, dy: 0, left: 3 };
+        },
+        input: orbit(0.5),
+      },
+      gates: {
+        name: 'Gates',
+        build() {
+          arena({ type: 'camps', at: 'start' });
+          state.status = 'cleared';
+          state.gates = [gate(-2.5, 'crumble', 'charm', { family: 'spark' }), gate(2.5, 'peddler', null)];
+          state.gates[0].y = state.gates[1].y = state.hero.y - 4;
+        },
+        input: still,
+      },
+      shrine: {
+        name: 'Shrine',
+        build() {
+          arena({ type: 'shrine', at: 'start' });
+          const s = state.stalls[0];
+          Object.assign(state.hero, { x: s.x + 1.6, y: s.y + 2.5 });
+        },
+        input: still,
+      },
+      shop: {
+        name: 'Peddler',
+        build() {
+          arena({ type: 'peddler', at: 'start' });
+          state.hero.motes = 33;
+          const s = state.stalls[2];
+          Object.assign(state.hero, { x: s.x, y: s.y + 3 });
+        },
+        input: still,
+      },
+    });
+    for (const [id, boss] of Object.entries(BOSSES)) {
+      SCENES[`boss-${id}`] = {
+        name: boss.name,
+        build() {
+          arena({ sky: boss.sky, type: 'boss', boss: id, waves: [Array(boss.count ?? 1).fill(id)] });
+          const h = state.hero;
+          h.x = h.lastGround.x = state.map.boss.x;
+          h.y = h.lastGround.y = state.map.boss.y + 5;
+        },
+        input: orbit(1, 1.2),
+      };
     }
 
-    const scenes = {
-      boss: () => {
-        jump('boss', [[['roc', 'thunderhead', 'crown'][Number($('sky').value)]]]);
-        // Start close to where the boss arrives.
-        const h = state.hero;
-        h.x = h.lastGround.x = state.map.boss.x;
-        h.y = h.lastGround.y = state.map.boss.y + 6;
-      },
-      crowd: () => {
-        jump('normal', [['mite']]);
-        centre();
-        const kinds = ['mite', 'spitter', 'ram', 'lobber', 'shellback', 'splitter', 'splitling', 'gull', 'wisp'];
-        kinds.forEach((kind, i) => {
-          const a = (i / kinds.length) * Math.PI * 2;
-          put(kind, state.hero.x + Math.cos(a) * 4, state.hero.y + Math.sin(a) * 4.6);
-        });
-        around('mite', 8, 6, {});
-      },
-      elites: () => {
-        jump('normal', [['mite']]);
-        centre();
-        ['swift', 'splitting', 'shielded', 'bursting'].forEach((twist, i) => {
-          put(['ram', 'spitter', 'mite', 'lobber'][i], state.hero.x + [-3, 3, -3, 3][i], state.hero.y + [-3, -3, 3, 3][i], { elite: true, twist });
-        });
-      },
-      clear: () => {
-        jump('normal', [['mite']]);
-        centre();
-        state.waveList = [['mite']];
-        state.progress.wave = 1;
-        state.pickups.push({ id: 9001, kind: 'chest', x: state.hero.x + 2, y: state.hero.y - 2, r: 0.45, value: 1, cache: true, v: 2 });
-        state.pickups.push({ id: 9002, kind: 'heart', x: state.hero.x - 2, y: state.hero.y - 2, r: 0.22, value: 1, cache: true, v: 2 });
-        for (let i = 0; i < 6; i++) state.pickups.push({ id: 9003 + i, kind: 'mote', x: state.hero.x - 2.5 + i, y: state.hero.y + 2.5, r: 0.22, value: i % 2 ? 3 : 1, cache: true, v: 2 });
-      },
-      shop: () => {
-        jump('peddler', []);
-        state.hero.motes = 33;
-        const s = state.stalls[1];
-        state.hero.x = state.hero.lastGround.x = s.x + 1.5;
-        state.hero.y = state.hero.lastGround.y = s.y + 2.5;
-      },
-    };
+    function stage(id) {
+      newRun();
+      scene = SCENES[id];
+      clock = 0;
+      scene.build();
+      scene.dash = false;
+      if (scene.surge) state.hero.surge = 100;
+    }
 
     function grantWings() {
       state.hero.charms.wings = Math.min(3, (state.hero.charms.wings ?? 0) + 1);
@@ -250,22 +423,30 @@
       botDash += TICK;
       const dash = botDash > 3.1;
       if (dash) botDash = 0;
-      return { mx, my, dash };
+      return { mx, my, dash, surge: h.surge >= 100 };
     }
 
     function keyInput() {
       const axis = (a, b, c, d) => (keys.has(a) || keys.has(b) ? -1 : 0) + (keys.has(c) || keys.has(d) ? 1 : 0);
       const dash = pressedDash;
-      pressedDash = false;
-      return { mx: axis('KeyA', 'ArrowLeft', 'KeyD', 'ArrowRight'), my: axis('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown'), dash };
+      const surge = pressedSurge;
+      pressedDash = pressedSurge = false;
+      return { mx: axis('KeyA', 'ArrowLeft', 'KeyD', 'ArrowRight'), my: axis('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown'), dash, surge };
     }
 
     function tick() {
       if (state.status === 'dead' || state.status === 'won') return newRun();
-      if (state.offer) return feed(choose(state, state.offer.type === 'shop' ? -1 : 0));
+      if (state.offer) return feed(choose(state, state.offer.type === 'shop' || state.offer.type === 'bargain' ? -1 : 0));
       if ($('god').checked) state.hero.hp = state.hero.maxHp;
       const before = state.map;
-      feed(step(state, $('bot').checked ? botInput() : keyInput()));
+      clock += TICK;
+      scene?.before?.(clock);
+      let input;
+      if ($('bot').checked && scene) {
+        input = { ...scene.input(clock), dash: scene.dash, surge: scene.surge && state.hero.surge >= 100 };
+        scene.dash = false;
+      } else input = $('bot').checked ? botInput() : keyInput();
+      feed(step(state, input));
       if (state.map !== before) gateTimer = 0;
     }
 
@@ -281,8 +462,9 @@
       newRun();
       $('run').onclick = newRun;
       $('weapon').onchange = () => (state.hero.weapon = { id: $('weapon').value, level: 3 });
-      $('sky').onchange = () => jump('normal', [['mite', 'mite', 'spitter', 'gull']]);
-      for (const name of Object.keys(scenes)) $(name).onclick = () => scenes[name]();
+      $('sky').onchange = () => arena({ sky: Number($('sky').value), type: 'camps', waves: [['mite', 'mite', 'spitter', 'gull']] });
+      for (const [id, s] of Object.entries(SCENES)) $('scene').add(new Option(s.name, id));
+      $('scene').onchange = () => $('scene').value && stage($('scene').value);
       $('wings').onclick = grantWings;
       $('charms').onclick = allCharms;
       $('wide').onchange = () => {
@@ -294,13 +476,14 @@
         if (e.code === 'Space') {
           pressedDash = true;
           e.preventDefault();
-        } else if (e.code.startsWith('Arrow')) e.preventDefault();
+        } else if (e.code === 'KeyE') pressedSurge = true;
+        else if (e.code.startsWith('Arrow')) e.preventDefault();
         keys.add(e.code);
       });
       addEventListener('keyup', (e) => keys.delete(e.code));
 
-      for (let i = 0; i < Number(q.get('level') ?? 1) - 1; i++) state.hero.weapon.level++;
-      if (q.get('scene')) scenes[q.get('scene')]();
+      state.hero.weapon.level = Number(q.get('level') ?? 1);
+      if (q.get('scene')) stage($('scene').value = q.get('scene'));
       if (q.get('bot') === '0') $('bot').checked = false;
       for (let i = 0; i < Number(q.get('wings') ?? 0); i++) grantWings();
       if (q.get('charms')) allCharms();
@@ -329,7 +512,7 @@
       if (q.get('stick')) view.setStick({ ox: 100, oy: 560, x: 130, y: 535 });
     }
 
-    const still = q.get('still');
+    const frozen = q.get('still');
     let last = performance.now();
     let owed = 0;
     const started = last;
@@ -346,7 +529,7 @@
         }
         drawHeroScene(hero, t);
       }
-      if ($('play') && !still) {
+      if ($('play') && !frozen) {
         owed += dt;
         while (owed >= TICK) {
           tick();
@@ -355,7 +538,7 @@
         if ($('bot').checked === false) view.setStick(null);
       }
       if ($('play')) {
-        view.draw(state, still ? 0 : dt);
+        view.draw(state, frozen ? 0 : dt);
         const h = state.hero;
         $('status').textContent = `${state.status} sky ${state.progress.sky + 1} island ${state.progress.island} left ${state.progress.left} | hp ${h.hp}/${h.maxHp} | ${state.enemies.length} foes ${state.shots.length} shots | ${h.weapon?.id} L${h.weapon?.level} | ${Object.keys(h.charms).join(' ')}`;
       }

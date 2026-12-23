@@ -32,8 +32,12 @@
         </div>
         <div class="menu">
           <button class="big run" id="go-run"><b>Run</b><small>A new sky every time</small></button>
+          <button class="tier-button" id="go-tier" hidden><span id="tier-status"></span><small>Change</small></button>
           <button class="big daily" id="go-daily"><b>Daily</b><small id="daily-status"></small></button>
-          <button class="big codex" id="go-codex"><b>Codex</b><small id="codex-status"></small></button>
+          <div class="pair">
+            <button class="big nest" id="go-nest"><b>Nest</b><small id="nest-status"></small></button>
+            <button class="big codex" id="go-codex"><b>Codex</b><small id="codex-status"></small></button>
+          </div>
           <dl class="records">
             <div><dt>Best depth</dt><dd id="best-depth"></dd></div>
             <div><dt>Best score</dt><dd id="best-score"></dd></div>
@@ -52,6 +56,15 @@
       <div id="codex-scroll" class="scroll"></div>
     </section>
 
+    <section id="nest" class="screen" inert>
+      <header class="bar">
+        <button class="round" id="nest-back" aria-label="Back">←</button>
+        <h2>The Nest</h2>
+        <span class="total" id="nest-total"></span>
+      </header>
+      <div id="nest-scroll" class="scroll"></div>
+    </section>
+
     <section id="game" class="screen" inert>
       <canvas id="world" aria-label="The island. Drag to move."></canvas>
       <div class="hud">
@@ -62,19 +75,25 @@
         </div>
         <div class="progress">
           <b id="sky-name"></b>
-          <span id="pips" aria-hidden="true"><i></i><i></i><i></i><i></i><i class="boss"></i></span>
+          <span id="pips" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i class="boss"></i></span>
           <span id="wave"></span>
         </div>
+        <div id="flow"><span class="track"><i></i></span><b></b><em id="streak" hidden></em></div>
+        <div id="timer" role="timer" hidden></div>
         <div id="boss" hidden>
           <b></b>
           <div class="track"><i></i></div>
         </div>
         <div id="banner" aria-live="polite"></div>
+        <div id="callout" aria-hidden="true"></div>
         <div id="toasts" aria-live="polite"></div>
         <p id="hint" hidden></p>
         <div class="hud-bottom">
           <div id="build"></div>
-          <button id="dash" aria-label="Dash"><span></span><b></b></button>
+          <div class="deeds">
+            <button class="deed" id="surge" aria-label="Surge"><span></span></button>
+            <button class="deed" id="dash" aria-label="Dash"><span></span><b></b></button>
+          </div>
         </div>
       </div>
     </section>
