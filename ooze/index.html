@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Ooze</title>
+  <meta name="description" content="Ooze: be a slime mold in a garden. Squirt to move, absorb what is smaller, and grow until you can swallow the cat.">
+  <meta name="theme-color" content="#bd9e72">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Ooze">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="ui.js"></script>
+</head>
+<body>
+  <main id="app">
+    <canvas id="world" aria-label="Ooze. Hold where you want to go, or use the arrow keys."></canvas>
+    <header class="bar">
+      <a class="round" id="home" href="../" aria-label="All games">←</a>
+      <button class="round" id="mute"></button>
+    </header>
+    <div id="hud">
+      <b id="size">6 mm</b>
+      <span id="time">0:00</span>
+    </div>
+    <div id="toast" role="status"></div>
+
+    <section id="title" class="panel">
+      <div class="plate">
+        <h1>Ooze</h1>
+        <p class="premise">Be a slime mold. Absorb the garden, cat and all.</p>
+      </div>
+      <div class="foot">
+        <div id="how" class="note" hidden>
+          <p>Touch where you want to go.</p>
+          <p>Moving costs you: you squirt out slime to push off.</p>
+          <p>Absorb smaller things. Flee anything ringed in red.</p>
+        </div>
+        <p id="title-best" class="best" hidden>Best <b id="title-size"></b><span id="title-time"></span></p>
+        <p class="hint">tap to begin</p>
+      </div>
+    </section>
+
+    <section id="over" class="panel result" aria-live="polite">
+      <div class="card">
+        <h2 id="killer"></h2>
+        <p id="over-record" class="record" hidden>✦ New record size ✦</p>
+        <dl>
+          <div><dt>Size</dt><dd id="over-size"></dd></div>
+          <div><dt>Best</dt><dd id="over-best"></dd></div>
+        </dl>
+        <ul class="tally" aria-label="Absorbed"></ul>
+      </div>
+      <p class="hint">tap to play again</p>
+    </section>
+
+    <section id="won" class="panel result" aria-live="polite">
+      <div class="card">
+        <h2>The garden is yours</h2>
+        <p id="won-record" class="record" hidden>✦ New record time ✦</p>
+        <dl>
+          <div><dt>Time</dt><dd id="won-time"></dd></div>
+          <div><dt>Best</dt><dd id="won-best"></dd></div>
+        </dl>
+        <ul class="tally" aria-label="Absorbed"></ul>
+      </div>
+      <p class="hint">tap to play again</p>
+    </section>
+
+    <section id="paused" class="panel" aria-live="polite">
+      <div class="card">
+        <h2>Resting</h2>
+      </div>
+      <p class="hint">tap to continue</p>
+    </section>
+  </main>
+  <noscript>Ooze needs JavaScript.</noscript>
+</body>
+</html>

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">
+  <rect width="180" height="180" fill="#bd9e72"/>
+  <!-- moss -->
+  <g fill="#7d8a42">
+    <path d="M-6 118q14-16 30-6q22-4 22 18q20 6 12 28q12 16-4 30H-6Z"/>
+    <path d="M186 44q-16 10-30-2q-24 4-22-18q-16-12 0-24q-2-10 12-6h40Z"/>
+  </g>
+  <g fill="#5d6e30"><circle cx="14" cy="136" r="10"/><circle cx="30" cy="160" r="13"/><circle cx="6" cy="170" r="12"/><circle cx="166" cy="12" r="13"/><circle cx="146" cy="22" r="8"/></g>
+  <g fill="#c4c46c"><circle cx="24" cy="128" r="2.5"/><circle cx="42" cy="146" r="2"/><circle cx="12" cy="154" r="2.5"/><circle cx="156" cy="28" r="2.5"/><circle cx="170" cy="22" r="2"/></g>
+  <!-- pebbles and grit -->
+  <g fill="#cdbf9f"><ellipse cx="30" cy="34" rx="14" ry="10" transform="rotate(-24 30 34)"/><ellipse cx="156" cy="150" rx="11" ry="8" transform="rotate(30 156 150)"/></g>
+  <g fill="#8f6f45"><circle cx="62" cy="22" r="3"/><circle cx="18" cy="76" r="2.5"/><circle cx="120" cy="166" r="3"/><circle cx="166" cy="96" r="2.5"/></g>
+  <!-- the slime mold -->
+  <path d="M100 40C128 38 145 57 146 78C160 92 154 108 143 113C146 138 122 152 103 146C88 160 60 150 57 133C36 128 30 103 43 89C35 64 54 46 72 51C79 44 88 40 100 40Z" transform="translate(7 10)" fill="#4e3216" opacity="0.3"/>
+  <path d="M100 40C128 38 145 57 146 78C160 92 154 108 143 113C146 138 122 152 103 146C88 160 60 150 57 133C36 128 30 103 43 89C35 64 54 46 72 51C79 44 88 40 100 40Z" fill="#83560a" stroke="#83560a" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M99 40C126 38 143 56 144 78C157 91 152 105 140 110C142 134 120 147 102 142C87 154 61 146 58 129C39 125 34 102 46 89C39 66 56 49 73 53C80 45 88 40 99 40Z" fill="#f8c008"/>
+  <path d="M97 43C121 42 138 58 137 79C146 91 141 100 132 105C133 124 115 136 99 132C85 141 65 135 62 120C47 116 43 100 53 89C47 69 61 56 75 59C81 49 88 43 97 43Z" fill="#ffdc14"/>
+  <g fill="none" stroke="#dc9800" stroke-linecap="round">
+    <path d="M92 102Q76 82 56 80M92 102Q100 126 90 140M92 102Q118 108 136 96M92 102Q100 72 122 58" stroke-width="5"/>
+    <path d="M72 84Q70 70 62 66M98 120Q112 128 120 134M118 106Q126 116 138 118" stroke-width="3"/>
+  </g>
+  <ellipse cx="72" cy="67" rx="15" ry="8" transform="rotate(-38 72 67)" fill="#fffbd8"/>
+  <circle cx="58" cy="84" r="4" fill="#fffbd8"/>
+  <ellipse cx="95" cy="81" rx="11" ry="12.5" fill="#2c1a0c"/>
+  <ellipse cx="126" cy="84" rx="11" ry="12.5" fill="#2c1a0c"/>
+  <circle cx="98" cy="77" r="4" fill="#fff"/>
+  <circle cx="129" cy="80" r="4" fill="#fff"/>
+</svg>
