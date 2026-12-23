@@ -79,6 +79,7 @@ function decide(s, canUseLunge) {
 
 const SIDEWAYS = 8.3; // player radii to the side edge of a phone held upright
 const NOTICES = 0.3; // seconds before the casual player acts on what is in front of it
+const PONDERS = [2, 6]; // and between which it gets round to taking a mutation
 
 // Someone on a sofa: sees only the screen, holds the finger down a good deal, goes for whatever looks
 // nice, runs straight away from trouble, and does all of it a moment late.
@@ -148,12 +149,20 @@ export function createCasual({ seed = 1, lunge = true } = {}) {
   let tick = 0;
   let input = { aim: null };
   let next = input;
+  let pondering = null; // ticks until it takes one of the mutations on offer
   return (s) => {
-    if (s.offer) return { pick: Math.floor(luck() * s.offer.length) };
-    if (tick++ % ticksPer(NOTICES)) return { aim: input.aim };
+    let pick = null;
+    if (s.offer) {
+      pondering ??= ticksPer(PONDERS[0] + luck() * (PONDERS[1] - PONDERS[0]));
+      if (pondering-- <= 0) {
+        pick = Math.floor(luck() * s.offer.length);
+        pondering = null;
+      }
+    }
+    if (tick++ % ticksPer(NOTICES)) return { aim: input.aim, pick };
     input = next;
     next = muddle(s, luck, lunge);
-    return input;
+    return { ...input, pick };
   };
 }
 
@@ -164,14 +173,12 @@ export function createPilot({ lunge = true, favour = [], shun = [] } = {}) {
   let tick = 0;
   let input = { aim: null };
   return (s) => {
-    if (s.offer) {
-      const liked = s.offer.findIndex((id) => favour.includes(id));
-      const fine = s.offer.findIndex((id) => !shun.includes(id));
-      return { pick: liked >= 0 ? liked : Math.max(0, fine) };
-    }
     if (tick++ % EVERY === 0) input = decide(s, lunge);
     else input = { aim: input.aim };
-    return input;
+    if (!s.offer) return input;
+    const liked = s.offer.findIndex((id) => favour.includes(id));
+    const fine = s.offer.findIndex((id) => !shun.includes(id));
+    return { ...input, pick: liked >= 0 ? liked : Math.max(0, fine) };
   };
 }
 

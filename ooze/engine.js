@@ -14,8 +14,11 @@
 //             way. Costs LUNGE_SHARE of the mass, thrown off as one lump, and has to recover:
 //             state.lungeWait counts down. While state.lunging is above 0 the mould snatches
 //             anything it can absorb on touch.
-//     pick    while state.offer is a list of mutations the game stands still, until a step picks one
-//             by its place in the list
+//     pick    while state.offer is a list of mutations, takes one by its place in the list. The world
+//             does not wait for it, and an offer never lapses: it stands until something is picked.
+//             Picks earned in the meantime queue in state.owed, and the next offer is made in the
+//             step that takes the one before. What an offer holds depends only on the seed, on how
+//             many came before it and on what has been picked, never on when.
 //
 // What appears depends on how the player is getting on (see TEMPO), so the same level is kinder to
 // someone who is stuck than to someone who is running away with it.
@@ -32,7 +35,7 @@
 //     'frenzy', 'calm', 'streak' {n} (a streak of 3 or more that has lapsed), 'close' {kind, x, y}
 //     'treat' {effect, kind, x, y}   a golden treat was absorbed: 'spurt', 'frenzy', 'hush',
 //                                    'clock' or 'mutation'
-//     'offer', 'mutate' {id, rank}
+//     'offer' (state.offer is new), 'mutate' {id, rank}
 //     'boss' {kind} (it has arrived), 'turn' {kind} (it can now be absorbed)
 //     'rivalEaten' {name, kind, by} (by is null, or the name of the rival that did it)
 //     'spare'   absorbing a boss grew a lost spare life back
@@ -114,7 +117,6 @@ const CLOCK_GAIN = 12;
 const PICK_AT = 1.25; // times the starting radius for the first mutation
 const PICK_EVERY = 2; // and this many times more for each one after
 const CHOICES = 3;
-const BREATHER = 0.8; // seconds that everything holds still after a pick
 
 // What the ranks of the mutations do, by rank from none.
 const SQUIRT_COST = [1, 0.65, 0.42];
@@ -221,6 +223,7 @@ const PATCH_WHEN = 0.35; // of the tempo: growing slower than this is getting no
 const PATCH_EVERY = 9; // seconds at the least
 const PATCH_OF = [9, 14];
 const PATCH_SPACING = 1.7; // player radii
+const PATCH_NEAR = 1.37; // its middle, in SIGHTs: near enough to help, with even its edge out of sight
 const WORTH = { bands: [{ lo: 0.3, hi: 0.65, only: solid }] };
 const DUST = { share: 0.18, bands: [{ lo: 0.2, hi: 0.3, only: solid }] };
 const IN_THE_WAY = {
@@ -462,10 +465,10 @@ function sowPatch(state) {
   const moving = Math.hypot(player.vx, player.vy) > 0.3 * r;
   const ahead = moving ? Math.atan2(player.vy, player.vx) : Math.atan2(player.aimY, player.aimX);
   const angle = ahead + between(state, -0.5, 0.5);
-  const distance = NEAR * SIGHT * r;
+  const n = Math.round(between(state, ...PATCH_OF));
+  const distance = PATCH_NEAR * SIGHT * r;
   const x = player.x + Math.cos(angle) * distance;
   const y = player.y + Math.sin(angle) * distance;
-  const n = Math.round(between(state, ...PATCH_OF));
   for (let i = 0; i < n; i++) {
     const out = PATCH_SPACING * r * Math.sqrt(i);
     const turn = i * 2.4;
@@ -1114,7 +1117,7 @@ function treat(state, thing) {
   const p = state.player;
   if (effect === 'spurt' || rank(state, 'nose') > 1) resize(p, p.mass * SPURT);
   if (effect === 'frenzy') startFrenzy(state);
-  else if (effect === 'mutation') state.owed++;
+  else if (effect === 'mutation') earnPick(state);
   else if (effect === 'clock') state.limit += CLOCK_GAIN;
   else if (effect === 'hush') {
     for (const t of state.things) if (isDanger(state, t)) t.stun = HUSH_FOR;
@@ -1167,7 +1170,7 @@ function absorb(state, thing) {
       state.spares++;
       state.events.push({ type: 'spare' });
     }
-    if (state.nextPick) state.owed++;
+    if (state.nextPick) earnPick(state);
   }
   if (thing.name) {
     state.absorbedRivals++;
@@ -1476,7 +1479,7 @@ function grow(state) {
   while (state.nextPick && r >= state.nextPick) {
     state.lastPick = state.nextPick;
     state.nextPick *= state.pickEvery;
-    state.owed++;
+    earnPick(state);
   }
   if (state.bossDue && !boss) {
     const { kind, r: usual } = state.bossDue;
@@ -1494,8 +1497,15 @@ function grow(state) {
 
 const mostRank = (id) => MUTATIONS[id].ranks.length;
 
-/** Whether there is any mutation left to be offered. */
-export const canMutate = (state) => state.pool.some((id) => rank(state, id) < mostRank(id));
+// How many more ranks there are to take, beyond the picks already waiting to be made.
+const ranksLeft = (state) => state.pool.reduce((sum, id) => sum + mostRank(id) - rank(state, id), 0) - state.owed - (state.offer ? 1 : 0);
+
+/** Whether there is any mutation left to be earned. */
+export const canMutate = (state) => ranksLeft(state) > 0;
+
+function earnPick(state) {
+  if (canMutate(state)) state.owed++;
+}
 
 // The offers of a seed come from their own dice, so they do not depend on how the run was played.
 function makeOffer(state) {
@@ -1517,18 +1527,12 @@ function choosePick(state, pick) {
   state.offer = null;
   state.mutations[id] = rank(state, id) + 1;
   state.events.push({ type: 'mutate', id, rank: state.mutations[id] });
-  for (const t of state.things) {
-    if (['creature', 'rival'].includes(KINDS[t.kind].type)) t.stun = Math.max(t.stun, BREATHER);
-  }
 }
 
 export function step(state, { aim = null, lunge: lungeWay = null, pick = null } = {}) {
   state.events.length = 0;
   if (state.result) return state;
-  if (state.offer) {
-    if (pick !== null) choosePick(state, pick);
-    return state;
-  }
+  if (state.offer && pick !== null) choosePick(state, pick);
 
   state.time += TICK;
   // Rounded, so that the clock runs out on a whole tick.
@@ -1543,6 +1547,6 @@ export function step(state, { aim = null, lunge: lungeWay = null, pick = null } 
   if (!state.result) grow(state);
   if (!state.result) judge(state);
   if (!state.result) tend(state);
-  if (!state.result && state.owed > 0) makeOffer(state);
+  if (!state.result && !state.offer && state.owed > 0) makeOffer(state);
   return state;
 }

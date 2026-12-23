@@ -293,6 +293,7 @@ export function createView(canvas) {
   let won = false;
   let frames = 0;
   let theme = THEMES.garden;
+  let covered = null; // the part of the window at its right edge that arrows keep out of
   let fading = null; // { theme, left }: the ground of the world being left behind
   let kick = 0; // a brief zoom on a big moment
   let stretch = 0;
@@ -807,7 +808,12 @@ export function createView(canvas) {
     const dx = t.x - p.x, dy = t.y - p.y;
     const tx = dx > 0 ? (width - 30 - fromX) / dx : dx < 0 ? (30 - fromX) / dx : Infinity;
     const ty = dy > 0 ? (height - 56 - fromY) / dy : dy < 0 ? (HUD_ROOM - fromY) / dy : Infinity;
-    const k = Math.min(tx, ty);
+    let k = Math.min(tx, ty);
+    // Not under whatever is laid over the corner.
+    if (covered && fromX + dx * k > covered.left - 20 && fromY + dy * k > covered.top - 20 && fromY + dy * k < covered.bottom + 20) {
+      const back = [dx > 0 && (covered.left - 20 - fromX) / dx, dy > 0 && (covered.top - 20 - fromY) / dy].filter((each) => each > 0 && each < k);
+      if (back.length) k = Math.max(...back);
+    }
     const pulse = (small ? 0.72 : 1) * (1 + (small ? 0.05 : 0.16) * Math.sin(time * 11));
     c.save();
     c.translate(fromX + dx * k, fromY + dy * k);
@@ -971,11 +977,16 @@ export function createView(canvas) {
     }
   }
 
+  /** Keeps the arrows out from under something at the right edge: { left, top, bottom }, or null. */
+  function cover(box) {
+    covered = box;
+  }
+
   // Where on the ground a point of the window is.
   function toWorld(clientX, clientY) {
     const box = canvas.getBoundingClientRect();
     return { x: (clientX - box.left - width / 2) / scale + camX, y: (clientY - box.top - height / 2) / scale + camY };
   }
 
-  return { resize, reset, event, draw, toWorld, onScreen };
+  return { resize, reset, event, draw, toWorld, onScreen, cover };
 }

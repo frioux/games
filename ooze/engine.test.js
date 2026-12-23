@@ -341,13 +341,15 @@ test('the garden stays stocked as the player travels, and only off screen', () =
   let spawned = 0;
   for (let i = 0; i < 120 * 90; i++) {
     const next = s.nextId;
+    const { patchWait } = s;
     step(s, { aim: i % 60 ? null : { x: Math.cos(i / 3000), y: Math.sin(i / 3000) } });
     s.result = null; // this is about the garden, not about surviving it
     const R = SIGHT * s.player.r;
     for (const t of s.things) {
       if (t.id >= next && t.kind !== 'glob') {
         spawned++;
-        assert.ok(distance(s, t) >= 1.25 * R - 1e-6, `${t.kind} appeared ${distance(s, t) / R} R away`);
+        const patch = s.patchWait > patchWait; // laid around a point, so its near edge is closer
+        assert.ok(distance(s, t) >= (patch ? 1 : 1.25) * R - 1e-6, `${t.kind} appeared ${distance(s, t) / R} R away`);
       }
     }
     if (i % 600 === 599) {

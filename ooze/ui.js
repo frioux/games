@@ -1,5 +1,5 @@
 // Input, the frame loop and the screens: title, contents, field guide, mutations, level intro,
-// playing, choosing a mutation, paused and the result.
+// playing, paused and the result.
 import {
   biteOf, bossOf, canLunge, canMutate, createGame, heatOf, isDanger, isEdible, isTimed, lowerIsBetter, lungeEvery, rivalsOf, score, squirtsLeft,
   step, KINDS, TICK, EAT_RATIO,
@@ -18,7 +18,8 @@ import { THEMES } from './worlds/art.js';
 import * as store from './storage.js';
 
 const TAP_GUARD = 350; // milliseconds after a screen appears before its buttons listen
-const PICK_GUARD = 450; // and for the mutations, which turn up in the middle of steering
+const PICK_GUARD = 450; // and after mutations turn up in the tray, in the middle of steering
+const READ_AFTER = 280; // milliseconds held before a mutation in the tray explains itself instead of being taken
 const END_HOLD = { eaten: 1.5, forbidden: 1.3, apex: 2.6, goal: 1.8, time: 1, beaten: 1.5, spent: 0.6 }; // seconds to watch
 const URGENT = 20; // seconds left when the clock turns
 const TOAST_FOR = 1.8;
@@ -32,6 +33,7 @@ const KEYS = {
   ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0],
 };
 
+const roomy = matchMedia('(hover: hover) and (pointer: fine)'); // a mouse, and so a keyboard
 const unlockAll = new URLSearchParams(location.search).has('unlock');
 const built = WORLDS.filter((world) => world.levels.length);
 const ordered = built.flatMap((world) => world.levels);
@@ -41,13 +43,14 @@ const canvas = $('world');
 const view = createView(canvas);
 const audio = createAudio(store.isMuted);
 
-let mode = 'title'; // 'title' | 'contents' | 'guide' | 'mutations' | 'intro' | 'playing' | 'pick' | 'paused' | 'over'
+let mode = 'title'; // 'title' | 'contents' | 'guide' | 'mutations' | 'intro' | 'playing' | 'paused' | 'over'
 let shownAt = 0;
 let level = LEVELS[BEHIND_TITLE];
 let run = { type: 'level', id: BEHIND_TITLE }; // or { type: 'long', tier } or { type: 'daily', date }
 let game = createGame(level, 7); // the world behind the screens
 let pointer = null; // { id, x, y } while a finger or button is down
 let lunging = null; // what to tell the next tick about lunging: true, or a way to go
+let picking = null; // which of the mutations on offer the next tick is to take
 let tapped = null; // a press too short to have been seen by a tick
 const held = new Set();
 let ending = null; // seconds still to watch before the result
@@ -71,6 +74,7 @@ function show(next) {
   mode = next;
   shownAt = performance.now();
   document.body.dataset.mode = next;
+  measureTray(); // it only shows in play
 }
 
 const lockedNow = () => (unlockAll ? new Map() : locks(WORLDS, (id) => store.record(id).passed));
@@ -285,7 +289,7 @@ function prepare(kept = null) {
   ending = null;
   toasts = [];
   toastLeft = 0;
-  pointer = tapped = lunging = null;
+  pointer = tapped = lunging = picking = trayed = null;
   held.clear();
   wasReady = true;
   $('toast').classList.remove('on');
@@ -428,14 +432,25 @@ function pause() {
   held.clear();
   pointer = tapped = lunging = null;
   putAway();
-  const { points, spares, mutations } = game;
-  $('paused-about').textContent = [`${number(points)} points`, run.type === 'long' || level.spares ? spareText(spares) : ''].filter(Boolean).join(', ');
-  $('paused-mutations').replaceChildren(...Object.entries(mutations).map(([id, rank]) =>
-    make('li', '', mutationIcon(id, 34), make('span', '', make('b', '', `${MUTATIONS[id].name}${rank > 1 ? ' II' : ''}. `), MUTATIONS[id].ranks[rank - 1]))));
+  paintPaused();
   sure = false;
   $('restart').textContent = run.type === 'long' ? 'Give up this run' : 'Restart';
   paintSide();
   show('paused');
+}
+
+function paintPaused() {
+  const { points, spares, mutations } = game;
+  $('paused-about').textContent = [`${number(points)} points`, run.type === 'long' || level.spares ? spareText(spares) : ''].filter(Boolean).join(', ');
+  $('paused-mutations').replaceChildren(...Object.entries(mutations).map(([id, rank]) =>
+    make('li', '', mutationIcon(id, 34), make('span', '', make('b', '', `${MUTATIONS[id].name}${rank > 1 ? ' II' : ''}. `), MUTATIONS[id].ranks[rank - 1]))));
+  $('paused-offer').hidden = !game.offer;
+  $('paused-choices').replaceChildren(...(game.offer ?? []).map((id, i) => {
+    const { name, about, note } = describe(id);
+    const button = make('button', 'choice', mutationIcon(id, 48), make('span', '', note ? make('small', '', note) : '', make('b', '', name), make('span', '', about)));
+    button.addEventListener('click', () => guarded(() => take(i)));
+    return button;
+  }));
 }
 
 const spareText = (n) => (n ? count(n, 'spare') : 'no spares');
@@ -460,31 +475,94 @@ function paintSide() {
 
 // ---------------------------------------------------------------- mutations
 
-function offer() {
-  pointer = tapped = lunging = null;
-  held.clear();
-  const mine = poolNow();
-  $('choices').replaceChildren(...game.offer.map((id, i) => {
-    const { name, ranks } = MUTATIONS[id];
-    const had = game.mutations[id] ?? 0;
-    const button = make(
-      'button', 'choice', mutationIcon(id, 72),
-      make('span', '', had ? make('small', '', 'Stronger') : mine.includes(id) || run.type === 'daily' ? '' : make('small', '', `A taste of ★ ${MUTATIONS[id].stars}`), make('b', '', name + (had ? ' II' : '')), make('span', '', ranks[had])),
-    );
-    button.addEventListener('click', () => take(i));
-    return button;
-  }));
-  audio.play('offer');
-  show('pick');
+// What taking a mutation now would mean.
+function describe(id) {
+  const { name, ranks, stars } = MUTATIONS[id];
+  const had = game.mutations[id] ?? 0;
+  const taste = !had && run.type !== 'daily' && !poolBefore.includes(id);
+  return { name: name + (had ? ' II' : ''), about: ranks[had], stronger: had > 0, note: had ? 'Stronger' : taste ? `A taste of ★ ${stars}` : '' };
 }
 
+let trayed = 0; // the number of the offer in the tray, 0 for none, or null when another game has begun
+let trayAt = 0;
+
+// The mutations on offer, in the corner, there until one is taken.
+function paintTray() {
+  const tray = $('tray');
+  const now = game.offer && !game.result ? game.offers : 0;
+  if (now !== trayed) {
+    trayed = now;
+    trayAt = performance.now();
+    tray.hidden = !now;
+    tray.replaceChildren(make('i', ''), ...(now ? game.offer.map(trayChoice) : []));
+    measureTray();
+  }
+  if (!now) return;
+  const badge = tray.firstChild;
+  const text = game.owed ? `+${game.owed}` : '';
+  if (badge.textContent === text) return;
+  if (game.owed > Number(badge.textContent)) audio.play('offer');
+  badge.textContent = text;
+  badge.setAttribute('aria-label', text && `${game.owed} more to come`);
+}
+
+function measureTray() {
+  const { left, top, bottom, width } = $('tray').getBoundingClientRect();
+  view.cover(width ? { left, top, bottom } : null);
+}
+
+// A tap takes it. Holding it shows what it does, and letting go then takes nothing: so does pressing
+// here by mistake while meaning to steer.
+function trayChoice(id, i) {
+  const { name, about, stronger } = describe(id);
+  const button = make('button', stronger ? 'stronger' : '', mutationIcon(id, 34), make('b', '', name), make('kbd', '', String(i + 1)), make('span', '', about));
+  button.setAttribute('aria-label', `${name}. ${about}`);
+  let press = null; // { id, at, timer }
+  const letGo = () => {
+    clearTimeout(press?.timer);
+    press = null;
+    button.classList.remove('held', 'reading');
+  };
+  button.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    if (event.button !== 0 || press) return;
+    // On its way down before the tray was there: meant for steering, unless a finger is doing that.
+    if (!trayListens()) return pointer ? undefined : steer(event);
+    press = { id: event.pointerId, at: performance.now(), timer: setTimeout(() => button.classList.add('reading'), READ_AFTER) };
+    button.classList.add('held');
+    try {
+      button.setPointerCapture(event.pointerId);
+    } catch {}
+  });
+  button.addEventListener('pointerup', (event) => {
+    if (event.pointerId !== press?.id) return;
+    const box = button.getBoundingClientRect();
+    const inside = event.clientX > box.left - 8 && event.clientX < box.right + 8 && event.clientY > box.top - 8 && event.clientY < box.bottom + 8;
+    const quick = performance.now() - press.at < READ_AFTER;
+    letGo();
+    if (inside && quick) take(i);
+  });
+  for (const type of ['pointercancel', 'lostpointercapture']) button.addEventListener(type, (event) => event.pointerId === press?.id && letGo());
+  // From the keyboard or a screen reader; a finger or mouse has been dealt with.
+  button.addEventListener('click', (event) => (event.detail ? button.blur() : take(i)));
+  return button;
+}
+
+const trayListens = () => performance.now() - Math.max(trayAt, shownAt) >= PICK_GUARD;
+
 function take(i) {
-  if (mode !== 'pick' || performance.now() - shownAt < PICK_GUARD || !game.offer?.[i]) return;
-  step(game, { pick: i });
-  for (const event of game.events) handle(event);
-  owed = 0;
-  ease = 0.15;
-  show('playing');
+  if (!game.offer?.[i] || ending !== null) return;
+  if (mode === 'playing') {
+    if (trayListens()) picking = i;
+  } else if (mode === 'paused') {
+    // One tick, for the engine to take it in.
+    picking = i;
+    tick();
+    if (game.result) return show('playing');
+    putAway();
+    paintPaused();
+    paintHud();
+  }
 }
 
 // Adds what has been absorbed since last time to the field guide.
@@ -580,6 +658,7 @@ function paintSideInfo() {
 function paintLunge() {
   const ready = canLunge(game);
   const button = $('lunge');
+  document.body.classList.toggle('drifting', game.goal.type === 'thrift');
   button.hidden = game.goal.type === 'thrift' || (beginner && game.time < LUNGE_FROM);
   button.classList.toggle('wait', !ready);
   button.classList.toggle('nudge', ready && !store.hasLunged() && game.time > LUNGE_FROM);
@@ -623,6 +702,7 @@ function paintHud() {
   }
   paintSideInfo();
   paintLunge();
+  paintTray();
   $('fill').style.width = `${Math.min(1, at) * 100}%`;
   for (const [i, id] of ['mark-pass', 'mark-gold'].entries()) {
     $(id).hidden = !(marks[i] < 0.995);
@@ -862,9 +942,10 @@ function tip(id, text) {
 // One thing at a time, and only once it has come up.
 function teach() {
   if (toastLeft > 0 || toasts.length || calloutLeft > 0) return;
+  if (game.offer) return tip('tray', roomy.matches ? 'Mutations: press 1, 2 or 3 to take one' : 'Mutations: tap to take, hold to read');
   if (game.goal.type !== 'thrift' && game.time > LUNGE_FROM && !store.hasLunged()) return tip('lunge', 'The round button lunges: fast, but it costs you');
   if (game.streak === 3 && !game.frenzy) return tip('streak', 'Keep eating: a full ring starts a frenzy');
-  if (game.nextPick && canMutate(game) && game.player.r > game.lastPick * 1.08 && game.time > 4) return tip('change', 'Fill the green bar and you will change');
+  if (game.nextPick && canMutate(game) && game.player.r > game.lastPick * 1.08 && game.time > 4) return tip('change', 'Fill the green bar to earn a mutation');
   if (game.things.some((t) => t.gold && !view.onScreen(t.x, t.y))) tip('gold', 'The yellow arrow points to a golden treat');
 }
 
@@ -967,7 +1048,7 @@ function handle(event) {
       slow = 0.6;
       callout(`Absorbed by ${event.by ?? withArticle(KINDS[event.kind].label)}`, `It was ${event.times.toFixed(1)} times your size. A scrap of you survives: ${spareText(game.spares)} left`, 'dire');
       break;
-    case 'offer': case 'streak':
+    case 'streak':
       break;
     case 'mutate':
       audio.play('pick');
@@ -979,11 +1060,11 @@ function handle(event) {
 }
 
 function tick() {
-  step(game, { aim: aim(), lunge: lunging });
-  tapped = lunging = null;
+  step(game, { aim: aim(), lunge: lunging, pick: picking });
+  tapped = lunging = picking = null;
   for (const event of game.events) handle(event);
-  if (game.offer) return offer();
   if (!game.result) return;
+  paintTray();
   if (game.result === 'won') slow = 0.7;
   ending = END_HOLD[game.reason];
   toasts = [];
@@ -1024,7 +1105,7 @@ let drawnFor = null;
 
 function frame(now) {
   requestAnimationFrame(frame);
-  const real = mode === 'paused' || mode === 'pick' ? 0 : Math.min(0.1, Math.max(0, (now - last) / 1000));
+  const real = mode === 'paused' ? 0 : Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   // Time stands still for a big bite, crawls for a big moment, and comes back gently after a pause.
   const pace = still > 0 ? 0.05 : slow > 0 ? 0.35 : ease;
@@ -1102,6 +1183,14 @@ $('mute').addEventListener('click', (event) => {
   if (event.detail) event.currentTarget.blur();
 });
 
+// A finger that goes where the slime is to go, until it lifts.
+function steer(event) {
+  pointer = tapped = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  try {
+    canvas.setPointerCapture(event.pointerId);
+  } catch {}
+}
+
 canvas.addEventListener('pointerdown', (event) => {
   event.preventDefault();
   if (event.button !== 0) return;
@@ -1113,10 +1202,7 @@ canvas.addEventListener('pointerdown', (event) => {
     lunge(wayTo(event.clientX, event.clientY));
     return;
   }
-  pointer = tapped = { id: event.pointerId, x: event.clientX, y: event.clientY };
-  try {
-    canvas.setPointerCapture(event.pointerId);
-  } catch {}
+  steer(event);
 });
 // On release, so that the contents do not appear under a finger still down.
 canvas.addEventListener('pointerup', () => {
@@ -1137,8 +1223,10 @@ $('lunge').addEventListener('pointerdown', (event) => {
   event.preventDefault();
   lunge(true);
 });
-for (const type of ['touchstart', 'touchmove', 'touchend']) $('lunge').addEventListener(type, (event) => event.preventDefault(), { passive: false });
-$('lunge').addEventListener('contextmenu', (event) => event.preventDefault());
+for (const id of ['lunge', 'tray']) {
+  for (const type of ['touchstart', 'touchmove', 'touchend']) $(id).addEventListener(type, (event) => event.preventDefault(), { passive: false });
+  $(id).addEventListener('contextmenu', (event) => event.preventDefault());
+}
 canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 // iOS would otherwise zoom or rubber-band the page under a held finger.
 for (const type of ['touchstart', 'touchmove']) canvas.addEventListener(type, (event) => event.preventDefault(), { passive: false });
@@ -1149,17 +1237,16 @@ window.addEventListener('keydown', (event) => {
   if (event.code === 'Escape') {
     if (mode === 'playing') pause();
     else if (mode === 'paused') show('playing');
-    else if (mode === 'pick') return; // it has to be answered
     else if (mode === 'contents') title();
     else if (mode !== 'title') contents();
     return;
   }
-  if (mode === 'pick' && /^Digit[123]$/.test(event.code)) return take(Number(event.code.slice(5)) - 1);
+  if (/^(Digit|Numpad)[123]$/.test(event.code)) return take(Number(event.code.at(-1)) - 1);
   const go = event.code === 'Space' || event.code === 'Enter';
   if (!go && !KEYS[event.code]) return;
   // A focused button or link keeps its usual meaning for Space and Enter.
   if (go && event.target.closest?.('button, a')) return;
-  if (mode === 'pick' || mode === 'contents' || mode === 'guide' || mode === 'mutations') return; // these scroll, or want a choice
+  if (mode === 'contents' || mode === 'guide' || mode === 'mutations') return; // these scroll
   event.preventDefault();
   if (mode === 'playing') {
     if (KEYS[event.code]) held.add(event.code);
@@ -1182,7 +1269,6 @@ window.addEventListener('blur', () => {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
   if (mode === 'playing' && ending === null) pause();
-  if (mode === 'pick') putAway(); // it stays open, waiting for the choice
   bank(); // the tab may never come back
 });
 
@@ -1192,7 +1278,10 @@ function paintMute() {
   $('mute').setAttribute('aria-label', muted ? 'Turn sound on' : 'Turn sound off');
 }
 
-new ResizeObserver(() => view.resize()).observe(canvas);
+new ResizeObserver(() => {
+  view.resize();
+  measureTray();
+}).observe(canvas);
 view.resize();
 view.reset(game);
 paintMute();

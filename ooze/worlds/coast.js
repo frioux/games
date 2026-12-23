@@ -65,7 +65,7 @@ export default {
       ],
       forbidden: ['coastGull', 'coastSeal', 'coastShark'],
       forbiddenText: 'Do not absorb gulls, seals or sharks. Jellies are fair game; nobody likes them.',
-      goal: { type: 'size', r: 8000, gold: 30000, top: 240000 },
+      goal: { type: 'size', r: 8000, gold: 30000, top: 280000 },
     },
     {
       id: 'coast-kraken',

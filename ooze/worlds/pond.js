@@ -39,7 +39,7 @@ export default {
       start: 8,
       time: 175,
       lean: 2,
-      hunters: [0.01, 0.06],
+      hunters: [0.007, 0.045],
       roster: [...SMALL, ...MIDDLE, ...BIG, 'pondHook'],
       goal: { type: 'size', r: 150, gold: 300, apex: 'pondHeron' },
     },

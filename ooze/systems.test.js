@@ -186,22 +186,107 @@ test('golden treats turn up off screen, on things that can be absorbed', () => {
 
 // ---------------------------------------------------------------- mutations
 
-test('growing brings an offer of three, and the game waits for the choice', () => {
+test('growing brings an offer of three, and the game goes on until one is taken, however late', () => {
   const s = createGame(trial(), 3);
   Object.assign(s.player, { r: 8, mass: 64 });
   step(s);
   assert.equal(s.offer.length, 3);
   assert.equal(new Set(s.offer).size, 3);
-  const { time } = s;
-  step(s, { aim: RIGHT });
-  assert.equal(s.time, time);
+  s.things = [];
+  Object.assign(s, { population: 0, nextPick: null, treatWait: 1e9, patchWait: 1e9 });
+  const { time, offer } = s;
+  assert.equal(of(run(s, 40, () => ({ aim: RIGHT })), 'mutate').length, 0, 'and none is taken for the player');
+  assert.ok(s.time > time + 39.9 && s.player.x > 100);
+  assert.deepEqual(s.offer, offer, 'and it does not lapse');
   step(s, { pick: 7 });
   assert.ok(s.offer, 'there is no eighth');
   const id = s.offer[1];
-  step(s, { pick: 1 });
+  const { x } = s.player;
+  step(s, { aim: RIGHT, pick: 1 });
   assert.deepEqual([s.offer, s.mutations], [null, { [id]: 1 }]);
+  assert.ok(s.player.x > x, 'without missing a step');
+});
+
+test('taking a mutation gives nothing around the player a rest', () => {
+  const s = bare(8, trial());
+  s.owed = 1;
   step(s);
-  assert.ok(s.time > time);
+  const beetle = place(s, 'beetle', -200, 0, 20);
+  step(s, { pick: 0 });
+  assert.equal(beetle.stun, 0);
+});
+
+test('picks earned while an offer stands wait their turn, and never outnumber what is left to take', () => {
+  const s = bare(10, trial());
+  s.owed = 1;
+  step(s);
+  const first = s.offer;
+  Object.assign(s, { nextPick: 5, lastPick: 5, pickEvery: 1.5 }); // 5, 7.5: two more are due
+  step(s);
+  place(s, 'seed', 0, 0, 5, { gold: 'mutation' });
+  step(s);
+  assert.deepEqual([s.owed, s.offer], [3, first]);
+  step(s, { pick: 0 });
+  assert.equal(of(s.events, 'mutate').length, 1);
+  assert.equal(of(s.events, 'offer').length, 1, 'the next at once');
+  assert.equal(s.owed, 2);
+  assert.notEqual(s.offer, first);
+  for (let i = 0; i < 9; i++) step(s, { pick: 0 });
+  assert.deepEqual([s.owed, s.offer, Object.values(s.mutations).reduce((a, b) => a + b)], [0, null, 4]);
+
+  const last = createGame(trial(), 1, { pool: ['homing', 'nose'] }); // three ranks between them
+  last.owed = 1;
+  step(last);
+  assert.ok(canMutate(last));
+  last.owed = 2;
+  assert.ok(!canMutate(last));
+  place(last, 'spore', 0, 0, 2, { gold: 'mutation' });
+  step(last);
+  assert.equal(last.owed, 2);
+});
+
+test('when a mutation is taken makes no difference to what comes next', () => {
+  const offersOf = (wait) => {
+    const s = createGame(trial({ time: 1e6 }), 21, { pool: ALL_MUTATIONS });
+    Object.assign(s, { things: [], population: 0, nextPick: null, owed: 6, treatWait: 1e9, patchWait: 1e9 });
+    const seen = [];
+    while (s.offer || s.owed) {
+      run(s, wait);
+      seen.push(s.offer.join());
+      step(s, { pick: 1 });
+    }
+    return seen;
+  };
+  assert.equal(offersOf(0.1).length, 6);
+  assert.deepEqual(offersOf(0.1), offersOf(7));
+});
+
+test('a run with late picks replays exactly, and can be put away with an offer standing and more to come', () => {
+  const late = () => {
+    let since = 0;
+    const pilot = createPilot();
+    return (s) => {
+      const input = pilot(s);
+      since = s.offer ? since + 1 : 0;
+      return { ...input, pick: since > 700 ? 2 : null };
+    };
+  };
+  const [a, b] = [createGame(longOoze(0), 5), createGame(longOoze(0), 5)];
+  const pilots = [late(), late()];
+  let copy = b;
+  let kept = 0;
+  for (let i = 0; i < 60 / TICK && !a.result; i++) {
+    if (i === 10 / TICK) a.owed = copy.owed = 3;
+    step(a, pilots[0](a));
+    step(copy, pilots[1](copy));
+    if (i % 400 === 0) {
+      if (copy.offer && copy.owed) kept++;
+      copy = JSON.parse(JSON.stringify(copy));
+    }
+  }
+  assert.ok(kept > 1);
+  assert.ok(Object.keys(a.mutations).length > 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(copy)), JSON.parse(JSON.stringify(a)));
 });
 
 test('offers depend on the seed and not on how the run went, and never on more than there is', () => {
@@ -718,14 +803,13 @@ test('a whole run with everything in it replays exactly, put away at any point o
   }
 });
 
-test('lunging is refused while there is a choice to make, and hurts on a hazard like anything else', () => {
+test('lunging works with a choice still to make, and hurts on a hazard like anything else', () => {
   const s = createGame(trial(), 3);
   Object.assign(s.player, { r: 8, mass: 64 });
   step(s);
   assert.ok(s.offer);
   step(s, { lunge: RIGHT });
-  assert.equal(s.lunging, 0);
-  near(s.player.mass, 64);
+  assert.ok(s.lunging > 0 && s.offer);
   const pricked = bare(20);
   place(pricked, 'thistle', 50, 0, 15);
   assert.equal(of(run(pricked, 0.4, (g) => ({ lunge: g.time ? null : RIGHT })), 'hurt').length, 1);

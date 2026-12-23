@@ -44,11 +44,11 @@ export default {
       id: 'garden-ladybirds',
       name: 'Ladybird Summer',
       brief: 'They are everywhere this year. Help yourself.',
-      start: 16,
+      start: 17,
       time: 120,
       hunters: [0.02, 0.1],
       roster: [...SMALL, 'thistle'],
-      goal: { type: 'collect', kind: 'ladybird', stars: [12, 42, 78] },
+      goal: { type: 'collect', kind: 'ladybird', stars: [10, 42, 78] },
     },
     {
       id: 'garden-cat',

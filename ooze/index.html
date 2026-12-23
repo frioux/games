@@ -60,7 +60,7 @@
       <div class="page">
         <h2>Mutations</h2>
         <p class="pill" id="mutation-count"></p>
-        <p class="lead">Grow, and you are offered three. Stars from any level add more kinds to the offer.</p>
+        <p class="lead">Grow, and three turn up in the corner. Take one whenever you like: it lasts for the rest of the run. Stars from any level add more kinds.</p>
         <ul id="mutation-list"></ul>
       </div>
     </section>
@@ -115,6 +115,10 @@
       <div class="card">
         <h2>Resting</h2>
         <p id="paused-about"></p>
+        <div id="paused-offer" hidden>
+          <h3>Take one, now or later</h3>
+          <div id="paused-choices"></div>
+        </div>
         <ul id="paused-mutations"></ul>
       </div>
       <div class="actions column">
@@ -123,12 +127,6 @@
         <button class="pill" id="side"></button>
         <button class="pill" id="quit">Quit to contents</button>
       </div>
-    </section>
-
-    <section id="pick" class="panel" aria-label="Choose a mutation">
-      <h2>You are changing</h2>
-      <p class="lead">Choose one. It lasts for the rest of this run.</p>
-      <div id="choices"></div>
     </section>
 
     <header class="bar">
@@ -154,6 +152,7 @@
     <div id="side-info"></div>
     <div id="callout" role="status"><b></b><span></span></div>
     <button id="lunge" aria-label="Lunge"><span>Lunge</span></button>
+    <div id="tray" role="group" aria-label="Mutations to choose from" hidden></div>
     <div id="toast" role="status"></div>
   </main>
   <noscript>Ooze needs JavaScript.</noscript>
