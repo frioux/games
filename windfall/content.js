@@ -58,27 +58,38 @@ export const WEAPONS = {
 };
 
 // group: 'move' | 'attack' | 'flight' (needs Wings) | 'survival' | 'risk'
+// rarity: 'common' | 'rare' | 'legendary'. Charms are mostly found, not chosen, and the better ones turn up less.
 export const CHARMS = {
-  wings: { name: 'Wings', group: 'move', max: 3, levels: ['Push into open sky to fly for 1.6 seconds.', 'Fly for 3.5 seconds.', 'Fly for as long as you like.'] },
-  tailwind: { name: 'Tailwind', group: 'move', max: 3, text: 'Move 15% faster.' },
-  secondwind: { name: 'Second Wind', group: 'move', max: 2, text: 'Hold one more dash.' },
-  galestep: { name: 'Gale Step', group: 'move', max: 1, text: 'Dashing through foes hurts them and knocks them back.' },
-  slipstream: { name: 'Slipstream', group: 'move', max: 2, text: 'Moving leaves a gust behind you that hurts.' },
-  momentum: { name: 'Momentum', group: 'move', max: 1, text: 'Keep moving to build up to 60% more damage.' },
-  quickhands: { name: 'Quick Hands', group: 'attack', max: 3, text: 'Attack 20% more often.' },
-  heavy: { name: 'Heavy Hitter', group: 'attack', max: 3, text: 'Deal 25% more damage.' },
-  keeneye: { name: 'Keen Eye', group: 'attack', max: 2, text: '15% more chance to strike for double.' },
-  echo: { name: 'Echo', group: 'attack', max: 2, text: '20% chance an attack repeats at once.' },
-  kindle: { name: 'Kindle', group: 'attack', max: 2, text: 'Your hits set foes burning.' },
-  frostbite: { name: 'Frostbite', group: 'attack', max: 2, text: 'Your hits slow foes down.' },
-  divebomb: { name: 'Dive Bomb', group: 'flight', max: 1, text: 'Landing sends out a shockwave.' },
-  skyborn: { name: 'Skyborn', group: 'flight', max: 1, text: 'Deal 40% more damage while flying.' },
-  stoutheart: { name: 'Stout Heart', group: 'survival', max: 3, text: 'One more heart, and heal one.' },
-  leech: { name: 'Leech', group: 'survival', max: 1, text: 'Heal a heart for every 15 foes you fell.' },
-  static: { name: 'Static', group: 'survival', max: 2, text: 'When hurt, shock the foes around you.' },
-  aegis: { name: 'Aegis', group: 'survival', max: 1, text: 'A bubble soaks up one hit on each island.' },
-  magnet: { name: 'Magnet', group: 'survival', max: 1, text: 'Motes rush to you from far away.' },
-  glass: { name: 'Glass Feather', group: 'risk', max: 1, text: 'Deal 50% more damage, but lose a heart.' },
+  wings: { name: 'Wings', group: 'move', rarity: 'rare', max: 3, levels: ['Push into open sky to fly for 1.6 seconds.', 'Fly for 3.5 seconds.', 'Fly for as long as you like.'] },
+  tailwind: { name: 'Tailwind', group: 'move', rarity: 'common', max: 3, text: 'Move 15% faster.' },
+  secondwind: { name: 'Second Wind', group: 'move', rarity: 'common', max: 2, text: 'Hold one more dash.' },
+  galestep: { name: 'Gale Step', group: 'move', rarity: 'rare', max: 1, text: 'Dashing through foes hurts them and knocks them back.' },
+  slipstream: { name: 'Slipstream', group: 'move', rarity: 'common', max: 2, text: 'Moving leaves a gust behind you that hurts.' },
+  momentum: { name: 'Momentum', group: 'move', rarity: 'rare', max: 1, text: 'Keep moving to build up to 60% more damage.' },
+  quickhands: { name: 'Quick Hands', group: 'attack', rarity: 'common', max: 3, text: 'Attack 20% more often.' },
+  heavy: { name: 'Heavy Hitter', group: 'attack', rarity: 'common', max: 3, text: 'Deal 25% more damage.' },
+  keeneye: { name: 'Keen Eye', group: 'attack', rarity: 'common', max: 2, text: '15% more chance to strike for double.' },
+  echo: { name: 'Echo', group: 'attack', rarity: 'rare', max: 2, text: '20% chance an attack repeats at once.' },
+  kindle: { name: 'Kindle', group: 'attack', rarity: 'common', max: 2, text: 'Your hits set foes burning.' },
+  frostbite: { name: 'Frostbite', group: 'attack', rarity: 'common', max: 2, text: 'Your hits slow foes down.' },
+  divebomb: { name: 'Dive Bomb', group: 'flight', rarity: 'rare', max: 1, text: 'Landing sends out a shockwave.' },
+  skyborn: { name: 'Skyborn', group: 'flight', rarity: 'rare', max: 1, text: 'Deal 40% more damage while flying.' },
+  stoutheart: { name: 'Stout Heart', group: 'survival', rarity: 'common', max: 3, text: 'One more heart, and heal one.' },
+  leech: { name: 'Leech', group: 'survival', rarity: 'rare', max: 1, text: 'Heal a heart for every 15 foes you fell.' },
+  static: { name: 'Static', group: 'survival', rarity: 'common', max: 2, text: 'When hurt, shock the foes around you.' },
+  aegis: { name: 'Aegis', group: 'survival', rarity: 'rare', max: 1, text: 'A bubble soaks up one hit on each island.' },
+  magnet: { name: 'Magnet', group: 'survival', rarity: 'common', max: 1, text: 'Motes rush to you from far away.' },
+  phoenix: { name: 'Phoenix Feather', group: 'survival', rarity: 'legendary', max: 1, text: 'Once, when your last heart goes, rise again with three.' },
+  tempest: { name: 'Tempest', group: 'attack', rarity: 'legendary', max: 1, text: 'Every few seconds, lightning strikes three foes near you.' },
+  sunforged: { name: 'Sunforged', group: 'attack', rarity: 'legendary', max: 1, text: 'Deal 50% more damage and attack 30% more often.' },
+  glass: { name: 'Glass Feather', group: 'risk', rarity: 'rare', max: 1, text: 'Deal 50% more damage, but lose a heart.' },
+};
+
+// How often each rarity turns up next to a common charm. `lucky` is for elites, bosses and their chests.
+export const RARITIES = {
+  common: { name: 'Common', weight: 1, lucky: 1, price: 30 },
+  rare: { name: 'Rare', weight: 0.35, lucky: 0.8, price: 45 },
+  legendary: { name: 'Legendary', weight: 0.12, lucky: 0.5, price: 70 },
 };
 
 // cost: share of a wave's budget. from: first depth (0 to 14) the creature appears at.
@@ -117,16 +128,16 @@ export const ISLANDS_PER_SKY = 4;
 
 // What a gate promises about the island behind it. weight: how often it is offered.
 export const REWARDS = {
-  charm: { name: 'Charm', text: 'Pick one of three charms.', weight: 3 },
-  hone: { name: 'Hone', text: 'Sharpen your weapon, or swap it.', weight: 2 },
+  charm: { name: 'Charm', text: 'A charm, as the wind decides.', weight: 3 },
+  pick: { name: 'Choice', text: 'Pick one of three charms.', weight: 0.6 },
+  hone: { name: 'Hone', text: 'Sharpen your weapon.', weight: 2 },
   feast: { name: 'Feast', text: 'Heal two hearts and gather motes.', weight: 1.5 },
   peddler: { name: 'Peddler', text: 'No fight. Spend your motes.', weight: 1.2 },
-  elite: { name: 'Elite', text: 'A harder fight for a charm and motes.', weight: 1.5 },
+  elite: { name: 'Elite', text: 'A harder fight. The elite carries a chest.', weight: 1.5 },
   boss: { name: 'Boss', text: 'The keeper of this sky.', weight: 0 },
 };
 
 export const SHOP = {
   heart: { name: 'Warm Loaf', text: 'Heal two hearts.', price: 15 },
-  charm: { price: 30 },
-  hone: { name: 'Whetstone', text: 'Sharpen your weapon, or swap it.', price: 40 },
+  hone: { name: 'Whetstone', text: 'Sharpen your weapon.', price: 40 },
 };

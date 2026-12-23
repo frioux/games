@@ -28,20 +28,21 @@
 //
 // STATUS MACHINE (state.status)
 //   'weapon'  -> choose() -> 'play'
-//   'play'    fighting. -> 'reward' (chest touched) -> choose() -> 'play'
+//   'play'    fighting. Foes wait asleep in camps up the island (bosses arrive instead) and wake when the
+//             hero comes near or hurts one. -> 'reward' (chest touched) -> choose() -> 'play'
 //             -> last foe dies: 'cleared' event, about 0.9s more of 'play', then gates open and either
-//             'reward' (charm, hone, elite and boss rewards) or straight to 'cleared'. After the third boss: 'won'.
+//             'reward' (charm, pick, hone and boss rewards) or straight to 'cleared'. After the third boss: 'won'.
 //   'reward'  a choice is open, sim paused. -> choose() -> back to 'play' or 'cleared'
 //   'cleared' no foes; walk or fly about, collect treasure, walk into a gate -> next island ('play', or
 //             'cleared' on a peddler island, which has gates open from the start and stalls).
 //   'shop'    hero touched a stall. choose(state, 0) buys, choose(state, -1) leaves. -> 'cleared'
-//             (buying the Whetstone goes to 'reward' with a hone offer; skipping it costs nothing).
 //   'dead', 'won'  over.
 //
 // STATE
 //   seed, mode, rng (internal), tick (count of simulated ticks), status, nextId
 //   progress {sky: 0..2, island: 0..4 (4 is the boss), reward: the kind that led here ('charm'|'hone'|
-//             'feast'|'peddler'|'elite'|'boss'), wave: 0 before the first wave then 1..waves, waves,
+//             'pick'|'feast'|'peddler'|'elite'|'boss'), wave: 0 before the first wave then 1..waves (equal
+//             to waves from the start where foes wait in camps), waves,
 //             left: foes still to kill on this island, including those not yet arrived}
 //   map      {w, h, type: 'normal'|'elite'|'boss'|'peddler', tiles[ty*w+tx]:
 //             'ground'|'void'|'rock'|'thorn'|'vent'}. A new object for every island (cache your tile art by it).
@@ -58,7 +59,8 @@
 //   enemies  [{id, kind (creature or boss id), x, y, r, hp, maxHp, facing {x,y}, flying, boss, elite,
 //             twist: null|'swift'|'splitting'|'shielded'|'bursting', shield (damage left on a shield),
 //             mode: 'chase'|'windup'|'recover'|'charge'|'swoop' (what it is doing, for animation),
-//             flash, burning, slowed (seconds left), phase (bosses: 1 or 2)}] (other fields internal)
+//             flash, burning, slowed (seconds left), phase (bosses: 1 or 2),
+//             asleep (bool: waiting in its camp, neither moving nor attacking)}] (other fields internal)
 //   spawns   [{x, y, kind, elite, progress 0..1}] ground warnings before an enemy appears
 //   telegraphs [{id, shape, attack, owner (enemy id), progress 0..1, x, y, ...}] damage lands at progress 1
 //             shape 'circle': x, y, r
@@ -72,13 +74,16 @@
 //             radius (burst), small}] draw the arc height from progress
 //   blades   [{x, y, r}] Whirl Blades positions (empty with other weapons)
 //   trails   [{x, y, r, life (1 down to 0)}] Slipstream puffs
-//   pickups  [{id, kind: 'mote'|'heart'|'chest', x, y, r, value, pulled}]
+//   pickups  [{id, kind: 'mote'|'heart'|'chest', x, y, r, value, pulled}] a chest of value 2 is a lucky one
 //   vents    [{x, y, ready: 0..1}] (the tile under it is 'vent'); usable at 1
 //   gates    [{x, y, r, reward, open: 0..1 (opening animation), armed}] enterable once armed. Empty until cleared.
-//   stalls   [{x, y, r, item: 'heart'|'charm'|'hone', id (charm id or null), name, text, level, price, sold, armed}]
-//   offer    null | {type: 'weapon'|'charm'|'hone'|'shop', title, canSkip, choices: [{kind, id, name, text,
-//             level, price, affordable}]}. choice.kind: 'weapon' (take or swap to weapon `id` at `level`),
-//             'upgrade' (weapon `id` to `level`), 'charm' (charm `id` to `level`), 'heart', 'hone'.
+//   stalls   [{x, y, r, item: 'heart'|'charm'|'hone', id (charm id or null), name, text, level, price, sold,
+//             armed, rarity (charms)}]
+//   offer    null | {type: 'weapon'|'charm'|'hone'|'shop', title, canSkip, found, choices: [{kind, id, name,
+//             text, level, price, affordable, rarity}]}. found: true when it is a find, not a selection: one
+//             choice, to take (or leave when canSkip). choice.kind: 'weapon' (take or swap to weapon `id`
+//             at `level`), 'upgrade' (weapon `id` to `level`), 'charm' (charm `id` to `level`, with its
+//             rarity 'common'|'rare'|'legendary'), 'heart', 'hone' (a stall's whetstone: one weapon level).
 //             price is 0 outside shops.
 //   score, stats {kills, motes (gathered), islands (finished), damage (hearts lost), time (seconds), flights}
 //
@@ -87,18 +92,20 @@
 //   pick {kind, id, level}             something was taken: kind 'weapon'|'upgrade'|'charm'|'heart' (use
 //                                      weapon and charm ids for the codex)
 //   island {sky, island, reward, boss (boss id or null)}   arrived on a new island (reward 'charm' on the first)
+//   wake {x, y, count}                 a camp of `count` foes woke; x,y is one of them
 //   waveStart {wave, waves}            spawnWarn {x, y, kind}          spawn {id, kind, x, y, elite}
 //   telegraph {id, shape, attack, x, y}
 //   shoot {weapon, x, y, dx, dy, echo} a weapon attacked from x,y (dx,dy unit aim). Whirl Blades: one per
 //                                      cut, at the foe, with dx=dy=0
-//   lightning {points: [{x,y}]}        Storm Rod chain, hero first
+//   lightning {points: [{x,y}]}        Storm Rod chain, hero first (also Tempest, out and back to each foe)
 //   hit {id, x, y, amount, crit, killed, source}   an enemy was damaged; amount is rounded.
-//                                      source: 'weapon'|'gourd'|'burn'|'trail'|'gale'|'divebomb'|'static'
+//                                      source: 'weapon'|'gourd'|'burn'|'trail'|'gale'|'divebomb'|'static'|'tempest'
 //   enemyDie {id, kind, x, y, elite, boss}
 //   explode {x, y, r, kind: 'gourd'|'blast'|'strike'|'divebomb'|'static'}
 //   fizzle {x, y}                      a sling, lance or enemy shot broke on rock, or a blade cut one
 //   heroHurt {amount, hp, by}          by: a creature or boss id, 'thorn' or 'fall'
 //   heroBlock {x, y}                   Aegis popped          heal {amount, hp}
+//   revive {hp}                        the Phoenix Feather burned instead of the last heart
 //   dash {x, y, dx, dy}                liftoff {x, y, source: 'wings'|'vent'}      land {x, y}
 //   sweptBack {from: {x,y}, to: {x,y}} (followed by heroHurt by 'fall')
 //   pickup {kind: 'mote'|'heart'|'chest', x, y, value}
@@ -106,7 +113,7 @@
 //   gate {reward}                      walked through (an 'island' event follows)
 //   dead {by}                          won {score}
 
-import { BOSSES, CHARMS, CREATURES, HERO, ISLANDS_PER_SKY, REWARDS, SHOP, SKIES, TWISTS, WEAPONS } from './content.js';
+import { BOSSES, CHARMS, CREATURES, HERO, ISLANDS_PER_SKY, RARITIES, REWARDS, SHOP, SKIES, TWISTS, WEAPONS } from './content.js';
 import { generateIsland, hashSeed, randInt, random } from './gen.js';
 
 export const TICK = 1 / 60;
@@ -115,6 +122,8 @@ const DT = TICK;
 const MAX_ENEMIES = 32;
 const MAX_MOTES = 60;
 const CLEAR_PAUSE = 0.9;
+// A sleeping camp wakes when the hero comes this close to any of its foes.
+const WAKE = 6;
 const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 const level = (s, charm) => s.hero.charms[charm] ?? 0;
@@ -253,11 +262,11 @@ export function createRun({ seed, mode = 'run', weapon } = {}) {
       flying: false, height: 0, air: 0, unlimited: false, airLeft: 0, airMax: 3, flightAge: 0,
       dashCharges: 1, dashMax: 1, dashRecharge: 1, dashing: false, dashDir: { x: 0, y: -1 }, dashTime: 0,
       dashLeft: 0, dashOver: false, invuln: 0, flash: 0, momentum: 0, aegis: false, lastGround: { x: 0, y: 0 },
-      moveTime: 0, stillTime: 0, pushTime: 0, thornCool: 0, leech: 0, galed: [],
+      moveTime: 0, stillTime: 0, pushTime: 0, thornCool: 0, leech: 0, galed: [], risen: false,
     },
     enemies: [], spawns: [], telegraphs: [], shots: [], gourds: [], blades: [], trails: [], pickups: [],
     vents: [], gates: [], stalls: [], waveList: [], waveWait: 0, clearWait: 0, cool: 0, echo: 0,
-    bladeAngle: 0, trailWait: 0, flow: null, queue: null, flowAt: -1,
+    bladeAngle: 0, trailWait: 0, tempest: 0, flow: null, queue: null, flowAt: -1,
     score: 0, stats: { kills: 0, motes: 0, islands: 0, damage: 0, time: 0, flights: 0 },
   };
   if (weapon) {
@@ -314,9 +323,11 @@ function planWaves(s, elite) {
 }
 
 /**
- * Put the hero on an island. `waves` is a list of waves, each a list of creature or boss ids
- * ('elite:ram' for an elite). An empty list means nothing arrives and the island never clears
- * by itself, except on a peddler island, which starts cleared.
+ * Put the hero on an island. `waves` is a list of groups, each a list of creature or boss ids
+ * ('elite:ram' for an elite). On an island with camps each group waits asleep at a camp up the island,
+ * the last by the gates, so the hero has to go and find them. Without camps (boss arenas) the groups
+ * arrive one after another near the hero. An empty list means nothing comes and the island never
+ * clears by itself, except on a peddler island, which starts cleared.
  */
 export function loadIsland(s, island, { reward = 'charm', waves = [] } = {}) {
   const h = s.hero;
@@ -352,6 +363,7 @@ export function loadIsland(s, island, { reward = 'charm', waves = [] } = {}) {
   s.echo = 0;
   p.wave = 0;
   p.waves = waves.length;
+  if (island.camps?.length) station(s, island.camps);
   countLeft(s);
   s.status = 'play';
   emit(s, 'island', { sky: p.sky, island: p.island, reward, boss: reward === 'boss' ? SKIES[p.sky].boss : null });
@@ -361,6 +373,41 @@ export function loadIsland(s, island, { reward = 'charm', waves = [] } = {}) {
     s.stalls = stockStalls(s, island.stalls);
     openGates(s);
   }
+}
+
+function station(s, camps) {
+  const k = s.waveList.length;
+  s.waveList.forEach((group, i) => {
+    const camp = camps[Math.min(camps.length - 1, Math.ceil(((i + 1) * camps.length) / k) - 1)];
+    const spots = camp.spots.slice();
+    for (const entry of group) {
+      const elite = entry.startsWith('elite:');
+      const at = spots.length ? spots.splice(randInt(s, spots.length), 1)[0] : camp;
+      const a = random(s) * Math.PI * 2;
+      addEnemy(s, elite ? entry.slice(6) : entry, at.x, at.y, {
+        elite, twist: elite ? twistFor(s) : null, asleep: true, camp: i, facing: { x: Math.cos(a), y: Math.sin(a) },
+      });
+    }
+  });
+  s.progress.wave = k;
+}
+
+function wakeCamp(s, camp) {
+  let first = null;
+  let count = 0;
+  for (const e of s.enemies) {
+    if (!e.asleep || e.camp !== camp) continue;
+    e.asleep = false;
+    e.cool = 0.5 + random(s) * 0.6;
+    first ??= e;
+    count++;
+  }
+  if (first) emit(s, 'wake', { x: first.x, y: first.y, count });
+}
+
+function twistFor(s) {
+  const twists = Object.keys(TWISTS);
+  return twists[randInt(s, twists.length)];
 }
 
 /** Drop an enemy straight onto the island. `extra` overrides fields, e.g. { elite: true, twist: 'swift' }. */
@@ -374,6 +421,7 @@ export function addEnemy(s, kind, x, y, extra = {}) {
     flying: c.flying, boss, elite, twist: null, shield: 0, mode: 'chase', flash: 0, burning: 0, slowed: 0,
     burnTick: 0, burnPower: 0, phase: 1, t: 0, cool: boss ? 1.5 : 0.8 + random(s), step: 0, count: 0,
     tx: 0, ty: 0, kx: 0, ky: 0, dirX: 0, dirY: 0, travel: 0, struck: false, rehit: 0, trailHit: 0, dead: false,
+    asleep: false, camp: -1,
     ...extra,
   };
   if (e.twist === 'shielded') e.shield = hp * 0.4;
@@ -406,10 +454,11 @@ function charmAllowed(s, id) {
   return true;
 }
 
-// How likely a charm is to be offered: owned ones and good partners come up a little more.
-function charmWeight(s, id) {
-  let w = level(s, id) ? 1.5 : 1;
-  if (id === 'wings') return level(s, id) ? 1.3 : 2.6;
+// How likely a charm is to turn up: rarer ones less, owned ones and good partners a little more.
+function charmWeight(s, id, lucky) {
+  const rarity = RARITIES[CHARMS[id].rarity];
+  let w = (lucky ? rarity.lucky : rarity.weight) * (level(s, id) ? 1.5 : 1);
+  if (id === 'wings') return w * (level(s, id) ? 1.3 : 2.6);
   if (CHARMS[id].group === 'flight') w *= 1.8;
   if (id === 'tailwind' && (level(s, 'slipstream') || level(s, 'momentum'))) w *= 1.6;
   if ((id === 'slipstream' || id === 'momentum') && level(s, 'tailwind')) w *= 1.6;
@@ -419,35 +468,51 @@ function charmWeight(s, id) {
   return w;
 }
 
-function drawCharms(s, n) {
+function drawCharms(s, n, lucky) {
   const pool = Object.keys(CHARMS).filter((id) => charmAllowed(s, id));
   const out = [];
   while (out.length < n && pool.length) {
-    let roll = random(s) * pool.reduce((sum, id) => sum + charmWeight(s, id), 0);
+    let roll = random(s) * pool.reduce((sum, id) => sum + charmWeight(s, id, lucky), 0);
     let i = 0;
-    while (i < pool.length - 1 && (roll -= charmWeight(s, pool[i])) > 0) i++;
+    while (i < pool.length - 1 && (roll -= charmWeight(s, pool[i], lucky)) > 0) i++;
     out.push(pool.splice(i, 1)[0]);
   }
   return out;
 }
 
-function offerCharms(s) {
-  const ids = drawCharms(s, 3);
-  if (!ids.length) return;
-  const choices = ids.map((id) => choice('charm', id, CHARMS[id].name, charmText(id, level(s, id) + 1), level(s, id) + 1));
-  openOffer(s, { type: 'charm', title: 'Choose a charm', canSkip: false, choices });
+const charmChoice = (s, id) =>
+  ({ ...choice('charm', id, CHARMS[id].name, charmText(id, level(s, id) + 1), level(s, id) + 1), rarity: CHARMS[id].rarity });
+
+// Charms are found, one at a time and as luck has it. Only a Choice island and a boss let the hero pick.
+function findCharm(s, lucky) {
+  const ids = drawCharms(s, 1, lucky);
+  if (ids.length) openOffer(s, { type: 'charm', title: 'You found a charm', found: true, canSkip: false, choices: [charmChoice(s, ids[0])] });
 }
 
-function offerHone(s, price = 0, stall = -1) {
+function offerCharms(s, lucky) {
+  const ids = drawCharms(s, 3, lucky);
+  if (ids.length) openOffer(s, { type: 'charm', title: 'Choose a charm', canSkip: false, choices: ids.map((id) => charmChoice(s, id)) });
+}
+
+function findHone(s) {
   const { id, level: lvl } = s.hero.weapon;
-  const choices = [];
-  if (lvl < 3) choices.push(choice('upgrade', id, WEAPONS[id].name, WEAPONS[id].levels[lvl].text, lvl + 1, price));
-  const others = Object.keys(WEAPONS).filter((w) => w !== id);
-  for (let i = 0; i < 2; i++) {
-    const [other] = others.splice(randInt(s, others.length), 1);
-    choices.push(choice('weapon', other, WEAPONS[other].name, WEAPONS[other].levels[lvl - 1].text, lvl, price));
-  }
-  openOffer(s, { type: 'hone', title: 'Hone your weapon', canSkip: true, choices, stall });
+  if (lvl >= 3) return findCharm(s, false);
+  const choices = [choice('upgrade', id, WEAPONS[id].name, WEAPONS[id].levels[lvl].text, lvl + 1)];
+  openOffer(s, { type: 'hone', title: 'Weapon honed', found: true, canSkip: false, choices });
+}
+
+// Another weapon at the level of the one in hand, to take or leave.
+function findWeapon(s) {
+  const lvl = s.hero.weapon.level;
+  const others = Object.keys(WEAPONS).filter((w) => w !== s.hero.weapon.id);
+  const id = others[randInt(s, others.length)];
+  const choices = [choice('weapon', id, WEAPONS[id].name, WEAPONS[id].levels[lvl - 1].text, lvl)];
+  openOffer(s, { type: 'hone', title: 'You found a weapon', found: true, canSkip: true, choices });
+}
+
+function openChest(s, lucky) {
+  if (random(s) < 0.2) findWeapon(s);
+  else findCharm(s, lucky);
 }
 
 function takeCharm(s, id) {
@@ -495,17 +560,14 @@ export function choose(s, index) {
     s.status = s.resume;
     if (pick) {
       const stall = s.stalls[offer.stall];
-      if (offer.type === 'shop' && pick.kind === 'hone') {
-        offerHone(s, pick.price, offer.stall);
-      } else {
-        s.hero.motes -= pick.price;
-        if (stall) stall.sold = true;
-        if (pick.kind === 'charm') takeCharm(s, pick.id);
-        else if (pick.kind === 'weapon' || pick.kind === 'upgrade') takeWeapon(s, pick.kind, pick.id, pick.level);
-        else {
-          emit(s, 'pick', { kind: 'heart', id: 'heart', level: 1 });
-          heal(s, 2);
-        }
+      s.hero.motes -= pick.price;
+      if (stall) stall.sold = true;
+      if (pick.kind === 'charm') takeCharm(s, pick.id);
+      else if (pick.kind === 'weapon' || pick.kind === 'upgrade') takeWeapon(s, pick.kind, pick.id, pick.level);
+      else if (pick.kind === 'hone') takeWeapon(s, 'upgrade', s.hero.weapon.id, s.hero.weapon.level + 1);
+      else {
+        emit(s, 'pick', { kind: 'heart', id: 'heart', level: 1 });
+        heal(s, 2);
       }
     }
   }
@@ -521,14 +583,17 @@ function takeEvents(s) {
 // ---------------------------------------------------------------- shops and gates
 
 function stockStalls(s, spots) {
-  const charms = drawCharms(s, 2);
+  // A weapon that cannot be sharpened further leaves room for a third charm.
+  const lvl = s.hero.weapon.level;
+  const charms = drawCharms(s, lvl < 3 ? 2 : 3, false);
   const goods = [
     { item: 'heart', id: null, name: SHOP.heart.name, text: SHOP.heart.text, level: 1, price: SHOP.heart.price },
     ...charms.map((id) => ({
-      item: 'charm', id, name: CHARMS[id].name, text: charmText(id, level(s, id) + 1), level: level(s, id) + 1, price: SHOP.charm.price,
+      item: 'charm', id, name: CHARMS[id].name, text: charmText(id, level(s, id) + 1), level: level(s, id) + 1,
+      rarity: CHARMS[id].rarity, price: RARITIES[CHARMS[id].rarity].price,
     })),
-    { item: 'hone', id: null, name: SHOP.hone.name, text: SHOP.hone.text, level: 1, price: SHOP.hone.price },
   ];
+  if (lvl < 3) goods.push({ item: 'hone', id: null, name: SHOP.hone.name, text: SHOP.hone.text, level: lvl + 1, price: SHOP.hone.price });
   return goods.map((g, i) => ({ ...g, x: spots[i].x, y: spots[i].y, r: 0.6, sold: false, armed: true }));
 }
 
@@ -539,7 +604,8 @@ function openGates(s) {
   if (p.island === ISLANDS_PER_SKY - 1) {
     rewards.push('boss');
   } else {
-    const pool = Object.keys(REWARDS).filter((k) => REWARDS[k].weight && !(k === 'peddler' && p.reward === 'peddler'));
+    const pool = Object.keys(REWARDS).filter((k) => REWARDS[k].weight && !(k === 'peddler' && p.reward === 'peddler')
+      && !(k === 'hone' && s.hero.weapon.level >= 3));
     for (let i = 0; i < 2; i++) {
       let roll = random(s) * pool.reduce((sum, k) => sum + REWARDS[k].weight, 0);
       let j = 0;
@@ -579,6 +645,7 @@ function updateGatesAndStalls(s) {
     else if (stall.armed && !stall.sold && !h.flying && s.status === 'cleared') {
       stall.armed = false;
       const c = choice(stall.item, stall.id ?? stall.item, stall.name, stall.text, stall.level, stall.price, h.motes >= stall.price);
+      if (stall.rarity) c.rarity = stall.rarity;
       openOffer(s, { type: 'shop', title: 'Peddler', canSkip: true, choices: [c], stall: i });
     }
   }
@@ -602,11 +669,17 @@ function checkClear(s) {
       heal(s, 2);
       addMotes(s, 15);
     } else if (p.reward === 'hone') {
-      offerHone(s);
+      findHone(s);
+    } else if (p.reward === 'elite') {
+      // The elite's chest is the prize.
+      addMotes(s, 25);
+    } else if (p.reward === 'boss') {
+      heal(s, 2);
+      offerCharms(s, true);
+    } else if (p.reward === 'pick') {
+      offerCharms(s, false);
     } else if (p.reward !== 'peddler') {
-      if (p.reward === 'elite') addMotes(s, 25);
-      if (p.reward === 'boss') heal(s, 2);
-      offerCharms(s);
+      findCharm(s, false);
     }
     return;
   }
@@ -651,6 +724,13 @@ function loseHearts(s, amount, by) {
   h.flash = 0.3;
   s.stats.damage += amount;
   emit(s, 'heroHurt', { amount, hp: h.hp, by });
+  if (h.hp <= 0 && level(s, 'phoenix') && !h.risen) {
+    h.risen = true;
+    h.hp = Math.min(3, h.maxHp);
+    h.invuln = 2;
+    emit(s, 'revive', { hp: h.hp });
+    blast(s, h.x, h.y, 3.5, 10, 'static', 9);
+  }
   if (h.hp <= 0) {
     s.status = 'dead';
     s.offer = null;
@@ -841,12 +921,14 @@ function updateHero(s, input) {
 
 function damageMultiplier(s) {
   const h = s.hero;
-  return 1 + 0.25 * level(s, 'heavy') + 0.5 * level(s, 'glass') + 0.6 * h.momentum + (h.flying ? 0.4 * level(s, 'skyborn') : 0);
+  return 1 + 0.25 * level(s, 'heavy') + 0.5 * level(s, 'glass') + 0.5 * level(s, 'sunforged') + 0.6 * h.momentum
+    + (h.flying ? 0.4 * level(s, 'skyborn') : 0);
 }
 
 // (sx,sy) is where the blow comes from, which matters to armour. Burning ticks skip crits and armour.
 function damageEnemy(s, e, base, sx, sy, source) {
   if (e.dead) return;
+  if (e.asleep) wakeCamp(s, e.camp);
   let amount = base * damageMultiplier(s);
   let crit = false;
   if (source !== 'burn') {
@@ -907,6 +989,9 @@ function kill(s, e) {
     return;
   }
   const c = CREATURES[e.kind];
+  // An elite carries a lucky chest; now and then anything else drops a plain one.
+  if (e.elite) drop(s, 'chest', spot.x, spot.y, 2);
+  else if (!c.flying && c.from < 99 && random(s) < 0.012) drop(s, 'chest', spot.x, spot.y, 1);
   if (e.elite) drop(s, 'mote', spot.x, spot.y, 10);
   else if (c.cost > 1) drop(s, 'mote', spot.x, spot.y, Math.ceil(c.cost / 2));
   else if (random(s) < 0.5) drop(s, 'mote', spot.x, spot.y, 1);
@@ -1036,7 +1121,7 @@ function strike(s, target, w) {
 function updateWeapons(s) {
   const h = s.hero;
   if (!h.weapon) return;
-  const haste = 1 + 0.2 * level(s, 'quickhands');
+  const haste = 1 + 0.2 * level(s, 'quickhands') + 0.3 * level(s, 'sunforged');
   const { id, level: lvl } = h.weapon;
   const w = WEAPONS[id].levels[lvl - 1];
   if (id === 'blades') {
@@ -1052,6 +1137,25 @@ function updateWeapons(s) {
     s.cool = w.cooldown / haste;
     if (random(s) < 0.2 * level(s, 'echo')) s.echo = 0.12;
   }
+}
+
+function updateTempest(s) {
+  if (!level(s, 'tempest') || s.status !== 'play') return;
+  s.tempest -= DT;
+  if (s.tempest > 0) return;
+  const h = s.hero;
+  const points = [{ x: h.x, y: h.y }];
+  const struck = [];
+  for (let i = 0; i < 3; i++) {
+    const e = nearest(s, h.x, h.y, 7, struck);
+    if (!e || e.asleep) break;
+    struck.push(e.id);
+    points.push({ x: e.x, y: e.y }, { x: h.x, y: h.y });
+    damageEnemy(s, e, 9, h.x, h.y, 'tempest');
+  }
+  if (!struck.length) return;
+  s.tempest = 3;
+  emit(s, 'lightning', { points: points.slice(0, -1) });
 }
 
 function updateBlades(s, w, haste) {
@@ -1422,6 +1526,10 @@ function updateEnemies(s) {
   for (let i = 0; i < n; i++) {
     const e = s.enemies[i];
     if (e.dead) continue;
+    if (e.asleep) {
+      if (dist(e, h) < WAKE) wakeCamp(s, e.camp);
+      else continue;
+    }
     e.flash = Math.max(0, e.flash - DT);
     e.slowed = Math.max(0, e.slowed - DT);
     e.rehit = Math.max(0, e.rehit - DT);
@@ -1682,8 +1790,7 @@ function warn(s, kind, elite = false) {
       if (d > 5 && d < 14) break;
     }
   }
-  const twists = Object.keys(TWISTS);
-  const twist = elite ? twists[randInt(s, twists.length)] : null;
+  const twist = elite ? twistFor(s) : null;
   s.spawns.push({ x: at.x, y: at.y, kind, elite, twist, progress: 0, dur: BOSSES[kind] ? 1.5 : 0.8 });
   emit(s, 'spawnWarn', { x: at.x, y: at.y, kind });
 }
@@ -1731,7 +1838,7 @@ function updatePickups(s) {
   const h = s.hero;
   const magnet = level(s, 'magnet') ? 5 : 1.6;
   let kept = 0;
-  let chest = false;
+  let chest = 0;
   for (const p of s.pickups) {
     const d = dist(p, h);
     const wanted = p.kind === 'mote' || (p.kind === 'heart' && h.hp < h.maxHp);
@@ -1748,13 +1855,13 @@ function updatePickups(s) {
       emit(s, 'pickup', { kind: p.kind, x: p.x, y: p.y, value: p.value });
       if (p.kind === 'mote') addMotes(s, p.value);
       else if (p.kind === 'heart') heal(s, p.value);
-      else chest = true;
+      else chest = p.value;
       continue;
     }
     s.pickups[kept++] = p;
   }
   s.pickups.length = kept;
-  if (chest) offerCharms(s);
+  if (chest) openChest(s, chest > 1);
 }
 
 // ---------------------------------------------------------------- the tick
@@ -1781,6 +1888,7 @@ export function step(s, input = {}) {
     updateFlow(s);
     galeStep(s);
     updateWeapons(s);
+    updateTempest(s);
     updateWaves(s);
     updateEnemies(s);
     updateTelegraphs(s);

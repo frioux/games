@@ -2,14 +2,16 @@
 // Shapes are drawn in a caller-chosen unit (a creature's radius, a tile, half an icon), outlined in a
 // deep plum so everything stays readable on bright grass and pale sky.
 
+import { CHARMS } from './content.js';
+
 export const INK = '#2e1b47';
 const TAU = Math.PI * 2;
 
 // ---------------------------------------------------------------- tint and primitives
 
 // Hit flash, burning and slowed recolour a whole sprite. Mixed colours are cached per tint.
-const TINTS = { flash: ['#ffffff', 0.85], burn: ['#ff7a1a', 0.5], slow: ['#8fe0ff', 0.55] };
-const caches = { flash: new Map(), burn: new Map(), slow: new Map() };
+const TINTS = { flash: ['#ffffff', 0.85], burn: ['#ff7a1a', 0.5], slow: ['#8fe0ff', 0.55], sleep: ['#5a6390', 0.45] };
+const caches = { flash: new Map(), burn: new Map(), slow: new Map(), sleep: new Map() };
 let tint = null;
 
 export function setTint(name) {
@@ -702,6 +704,27 @@ const CHARM_GLYPHS = {
     curve(c, [0, -0.56, 0.25, -0.4, 0.45, -0.38, 0.45, 0.28, 0, 0.6, -0.45, 0.28, -0.45, -0.38, -0.25, -0.4, 0, -0.56], '#ffffff');
     star(c, 0, -0.02, 0.28, 0.12, 5, -Math.PI / 2, '#ffcf2e', W * 0.7);
   },
+  // A long burning plume.
+  phoenix(c) {
+    curve(c, [-0.45, 0.55, -0.85, -0.05, -0.35, -0.3, -0.45, -0.7, 0.2, -0.55, 0.45, -0.98, 0.9, -0.9, 0.92, -0.35, 0.55, -0.25, 0.75, 0.05, 0.2, 0.15, 0.25, 0.55, -0.45, 0.55], '#ff6a1f', W);
+    curve(c, [-0.4, 0.45, -0.5, -0.1, 0.05, -0.35, 0.35, -0.75, 0.75, -0.78, 0.55, -0.4, 0.3, 0.2, -0.4, 0.45], '#ffd23f');
+    stroke(c, [-0.8, 0.9, -0.2, 0.2, 0.55, -0.6], INK, 0.14);
+    sparkle(c, 0.6, 0.55, 0.32, '#ffe93d');
+  },
+  tempest(c) {
+    boltShape(c, -0.42, 0.42, 0.45);
+    boltShape(c, 0.45, 0.42, 0.45);
+    for (const [x, y, r] of [[-0.45, -0.3, 0.34], [0.05, -0.48, 0.46], [0.52, -0.26, 0.31]]) ell(c, x, y, r, r, '#ffffff', W * 1.6);
+    for (const [x, y, r] of [[-0.45, -0.3, 0.34], [0.05, -0.48, 0.46], [0.52, -0.26, 0.31]]) ell(c, x, y, r, r, '#dbe6ff');
+    boltShape(c, 0, 0.32, 0.66);
+  },
+  sunforged(c) {
+    star(c, 0, 0, 0.98, 0.6, 10, -Math.PI / 2, '#ffcf2e', W);
+    ell(c, 0, 0, 0.55, 0.55, '#fff3ad', W);
+    poly(c, [0, -0.82, 0.18, -0.55, 0.14, 0.2, -0.14, 0.2, -0.18, -0.55], '#ffffff', W);
+    poly(c, [-0.42, 0.18, 0.42, 0.18, 0.42, 0.36, -0.42, 0.36], '#ff8a2a', W);
+    poly(c, [-0.11, 0.36, 0.11, 0.36, 0.11, 0.72, -0.11, 0.72], '#c9803f', W);
+  },
   magnet(c) {
     for (const [width, color] of [[0.56, INK], [0.36, '#ff3d4f']]) {
       c.beginPath();
@@ -749,6 +772,17 @@ function charmStar(c) {
 
 const REWARD_GLYPHS = {
   charm: charmStar,
+  // Three cards fanned out: choose from several.
+  pick(c) {
+    for (const [turn, gem] of [[-0.55, '#59e3ff'], [0.55, '#8fe06a'], [0, '#ff4d8d']]) {
+      c.save();
+      c.translate(0, 0.9);
+      c.rotate(turn);
+      poly(c, [-0.36, -1.62, 0.36, -1.62, 0.36, -0.5, -0.36, -0.5], '#ffffff', W);
+      star(c, 0, -1.08, 0.27, 0.15, 4, -Math.PI / 2, gem, W * 0.6);
+      c.restore();
+    }
+  },
   hone: whetstone,
   feast: loaf,
   peddler(c) {
@@ -825,14 +859,8 @@ const CHARM_BADGES = {
   move: ['#35d6c0', '#12877f'], attack: ['#ff8a70', '#d8364f'], flight: ['#7cc8ff', '#3a6fe0'],
   survival: ['#8fe06a', '#2e9a4e'], risk: ['#c58bff', '#6a32b8'],
 };
-const CHARM_GROUP = {
-  wings: 'flight', tailwind: 'move', secondwind: 'move', galestep: 'move', slipstream: 'move', momentum: 'move',
-  quickhands: 'attack', heavy: 'attack', keeneye: 'attack', echo: 'attack', kindle: 'attack', frostbite: 'attack',
-  divebomb: 'flight', skyborn: 'flight', stoutheart: 'survival', leech: 'survival', static: 'survival',
-  aegis: 'survival', magnet: 'survival', glass: 'risk',
-};
 const REWARD_BADGES = {
-  charm: ['#c58bff', '#6a32b8'], hone: ['#7cc8ff', '#3a6fe0'], feast: ['#8fe06a', '#2e9a4e'],
+  charm: ['#c58bff', '#6a32b8'], pick: ['#ff9bd8', '#b8338c'], hone: ['#7cc8ff', '#3a6fe0'], feast: ['#8fe06a', '#2e9a4e'],
   peddler: ['#35d6c0', '#12877f'], elite: ['#ffb45c', '#d85a1f'], boss: ['#8a5ad6', '#2e1b47'],
 };
 const WEAPON_BADGE = ['#ffd45c', '#f0782a'];
@@ -870,7 +898,8 @@ export function drawIcon(canvas, kind, id) {
     badge(c, WEAPON_BADGE);
     glyph = WEAPON_GLYPHS[id];
   } else if (kind === 'charm') {
-    badge(c, CHARM_BADGES[CHARM_GROUP[id]] ?? CHARM_BADGES.move);
+    // Wings counts as movement for the engine, but it is what flight is about.
+    badge(c, CHARM_BADGES[id === 'wings' ? 'flight' : CHARMS[id]?.group] ?? CHARM_BADGES.move);
     glyph = CHARM_GLYPHS[id];
   } else if (kind === 'reward') {
     badge(c, REWARD_BADGES[id] ?? REWARD_BADGES.charm);

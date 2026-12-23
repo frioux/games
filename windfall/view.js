@@ -5,7 +5,7 @@
 // frame stays cheap on a phone.
 import { drawCreature, drawHero, drawIcon, drawTail, ell, moteShape, poly, setTint, star, CREATURE_COLOR, INK } from './art.js';
 import { createFx } from './fx.js';
-import { REWARDS } from './content.js';
+import { RARITIES, REWARDS } from './content.js';
 
 const TAU = Math.PI * 2;
 const FONT = "ui-rounded, 'SF Pro Rounded', 'Nunito', system-ui, sans-serif";
@@ -34,7 +34,8 @@ const SKY = [
   },
 ];
 
-const REWARD_COLOR = { charm: '#c58bff', hone: '#7cc8ff', feast: '#8fe06a', peddler: '#35d6c0', elite: '#ffb45c', boss: '#ff5f8a' };
+const RARITY_COLOR = { common: '#ffffff', rare: '#8fd4ff', legendary: '#ffd23f' };
+const REWARD_COLOR = { charm: '#c58bff', pick: '#ff8fd2', hone: '#7cc8ff', feast: '#8fe06a', peddler: '#35d6c0', elite: '#ffb45c', boss: '#ff5f8a' };
 const TWIST_COLOR = { swift: '#38e8ff', splitting: '#7dff5a', shielded: '#4f9dff', bursting: '#ff8a1f' };
 const EXPLODE_COLOR = { gourd: '#ff9d2e', blast: '#ff5a36', strike: '#ffe93d', divebomb: '#bff3ff', static: '#7fe9ff' };
 const SHOT_SIZE = 1.6; // tiles covered by a shot sprite
@@ -379,6 +380,7 @@ export function createView(canvas) {
   let heartImg = null;
   let shadowImg = null;
   let glowImg = null;
+  let zImg = null;
   const icons = new Map();
 
   let clock = 0;
@@ -456,6 +458,20 @@ export function createView(canvas) {
     g.addColorStop(1, 'rgba(255,240,170,0)');
     c.fillStyle = g;
     c.fillRect(0, 0, 128, 128);
+    zImg = sheet(px * 0.5, px * 0.5);
+    c = zImg.getContext('2d');
+    c.setTransform(zImg.width, 0, 0, zImg.width, 0, 0);
+    c.lineJoin = c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(0.24, 0.24);
+    c.lineTo(0.76, 0.24);
+    c.lineTo(0.24, 0.76);
+    c.lineTo(0.76, 0.76);
+    for (const [color, w] of [[INK, 0.3], ['#ffffff', 0.13]]) {
+      c.strokeStyle = color;
+      c.lineWidth = w;
+      c.stroke();
+    }
     if (map && islandT !== tilePixels()) bake();
   }
 
@@ -606,6 +622,19 @@ export function createView(canvas) {
         case 'pickup':
           fx.mote(e.x, e.y - 0.2, e.kind === 'heart' ? '#ff8fa8' : '#fff0a8', e.kind === 'chest' ? 18 : 3);
           if (e.kind === 'chest') fx.ring(e.x, e.y, '#ffd23f', 2, 0.45, 0.25);
+          break;
+        case 'wake':
+          fx.ring(e.x, e.y - BODY, '#ffd23f', 2.6, 0.5, 0.22);
+          fx.ring(e.x, e.y - BODY, '#ff5a3d', 1.6, 0.35, 0.18);
+          break;
+        case 'revive':
+          hurt = 0;
+          fx.shake(9);
+          fx.flash(h.x, h.y - BODY, '#ffd23f', 3.2, 0.5);
+          for (let i = 0; i < 3; i++) fx.ring(h.x, h.y - BODY, ['#ffffff', '#ffd23f', '#ff6a1f'][i], 2 + i * 1.4, 0.55 + i * 0.2, 0.4);
+          fx.bits(h.x, h.y - BODY, '#ff8a2a', 30, 9, 0.18);
+          fx.bits(h.x, h.y - BODY, '#ffe93d', 20, 7, 0.14);
+          fx.mote(h.x, h.y - 0.4, '#fff0a8', 24);
           break;
         case 'pick':
           fx.ring(h.x, h.y - BODY, '#fff0a8', 1.8, 0.5, 0.25);
@@ -866,6 +895,10 @@ export function createView(canvas) {
         label(c, s.x, s.y + 0.16, 'Sold', '#ffffff', 0.34);
         continue;
       }
+      if (s.item === 'charm') {
+        if (s.rarity !== 'common') glow(c, s.x, s.y - 0.27, s.rarity === 'legendary' ? 0.9 + Math.sin(clock * 3) * 0.08 : 0.7, 0.9);
+        label(c, s.x, s.y - 1.47, RARITIES[s.rarity].name, RARITY_COLOR[s.rarity], 0.32);
+      }
       const img = s.item === 'charm' ? icon('charm', s.id) : icon('shop', s.item);
       c.drawImage(img, s.x - 0.4, s.y - 0.66 + Math.sin(clock * 2.5 + s.x) * 0.05, 0.8, 0.8);
       const poor = state.hero.motes < s.price;
@@ -1038,13 +1071,25 @@ export function createView(canvas) {
         glow(c, p.x, p.y - 0.05, 0.55, 0.6);
         c.drawImage(heartImg, p.x - 0.36, p.y - 0.4 + bob, 0.72, 0.72);
       } else {
+        const lucky = p.value > 1;
         shadow(c, p.x, p.y + 0.3, 0.65);
-        glow(c, p.x, p.y - 0.1, 1.1, 0.65 + Math.sin(clock * 3) * 0.2);
+        glow(c, p.x, p.y - 0.1, lucky ? 1.8 : 1.1, 0.65 + Math.sin(clock * 3) * 0.2);
         const y = p.y + bob * 0.4;
-        poly(c, [p.x - 0.42, y - 0.08, p.x + 0.42, y - 0.08, p.x + 0.38, y + 0.34, p.x - 0.38, y + 0.34], '#c9803f', 0.06);
-        poly(c, [p.x - 0.46, y - 0.08, p.x - 0.36, y - 0.4, p.x, y - 0.48, p.x + 0.36, y - 0.4, p.x + 0.46, y - 0.08], '#e59a3c', 0.06);
-        for (const side of [-0.25, 0.25]) poly(c, [p.x + side - 0.06, y - 0.42, p.x + side + 0.06, y - 0.42, p.x + side + 0.06, y + 0.34, p.x + side - 0.06, y + 0.34], '#ffd23f', 0.03);
-        ell(c, p.x, y - 0.04, 0.11, 0.13, '#ffd23f', 0.05);
+        if (lucky) {
+          c.globalAlpha = 0.55;
+          star(c, p.x, y - 0.05, 1.15, 0.3, 8, clock * 0.6, '#ffe45c');
+          c.globalAlpha = 1;
+        }
+        poly(c, [p.x - 0.42, y - 0.08, p.x + 0.42, y - 0.08, p.x + 0.38, y + 0.34, p.x - 0.38, y + 0.34], lucky ? '#ffc21f' : '#c9803f', 0.06);
+        poly(c, [p.x - 0.46, y - 0.08, p.x - 0.36, y - 0.4, p.x, y - 0.48, p.x + 0.36, y - 0.4, p.x + 0.46, y - 0.08], lucky ? '#ffe45c' : '#e59a3c', 0.06);
+        for (const side of [-0.25, 0.25]) poly(c, [p.x + side - 0.06, y - 0.42, p.x + side + 0.06, y - 0.42, p.x + side + 0.06, y + 0.34, p.x + side - 0.06, y + 0.34], lucky ? '#ffffff' : '#ffd23f', 0.03);
+        ell(c, p.x, y - 0.04, 0.11, 0.13, lucky ? '#ff4d8d' : '#ffd23f', 0.05);
+        if (lucky) {
+          for (let i = 0; i < 3; i++) {
+            const k = (clock * 0.8 + i / 3) % 1;
+            star(c, p.x + Math.sin(i * 2.4 + p.id) * 0.62, y + 0.1 - k * 1.1, 0.19 * Math.sin(k * Math.PI), 0.05 * Math.sin(k * Math.PI), 4, 0, '#fffbe0');
+          }
+        }
         star(c, p.x + 0.5, y - 0.5, 0.16, 0.045, 4, clock * 2, '#ffffff');
       }
     }
@@ -1056,6 +1101,11 @@ export function createView(canvas) {
     if (!visible(e.x, e.y, e.boss ? 5 : 2)) return;
     let m = meta.get(e.id);
     if (!m) meta.set(e.id, (m = { born: -1, x: e.x, y: e.y }));
+    if (e.asleep) m.asleep = true;
+    else if (m.asleep) {
+      m.asleep = false;
+      m.woke = clock;
+    }
     // A blink leaves a puff behind and another where it arrives.
     if (Math.hypot(e.x - m.x, e.y - m.y) > 1.5 && dt > 0) {
       fx.puffs(m.x, m.y - 0.6, '#cbb8ff', 8, 3, 0.24);
@@ -1066,7 +1116,7 @@ export function createView(canvas) {
 
     const age = (clock - m.born) / 0.22;
     const pop = age < 1 ? 0.3 + 0.7 * age + Math.sin(age * Math.PI) * 0.25 : 1;
-    const bob = e.flying ? Math.sin(clock * 3 + e.id) * 0.08 : 0;
+    const bob = e.flying ? Math.sin(clock * (e.asleep ? 1.4 : 3) + e.id) * 0.08 : 0;
     const lift = e.boss ? 0.7 : e.flying ? 0.62 : e.r * 0.3;
     const x = e.x;
     const y = e.y - lift + bob;
@@ -1093,10 +1143,15 @@ export function createView(canvas) {
     const wind = e.mode === 'windup';
     const jitter = wind && !e.boss ? Math.sin(clock * 55) * 0.04 : 0;
     const size = e.r * pop * (wind ? 1 + Math.sin(clock * 18) * 0.05 : 1);
-    setTint(e.flash > 0 ? 'flash' : e.burning > 0 && Math.sin(clock * 14) > -0.3 ? 'burn' : e.slowed > 0 ? 'slow' : null);
+    setTint(e.flash > 0 ? 'flash' : e.burning > 0 && Math.sin(clock * 14) > -0.3 ? 'burn' : e.slowed > 0 ? 'slow' : e.asleep ? 'sleep' : null);
     c.save();
     c.translate(x + jitter, y);
-    drawCreature(c, e.kind, size, clock + e.id * 0.37, e.facing.x, e.facing.y, e.mode, e.phase, e.boss ? 0.09 : 0.065);
+    if (e.asleep) {
+      const breath = Math.sin(clock * 2 + e.id) * 0.05;
+      c.scale(1 - breath, 1 + breath);
+    }
+    // Sleepers barely stir: their animation clock runs slow.
+    drawCreature(c, e.kind, size, clock * (e.asleep ? 0.12 : 1) + e.id * 0.37, e.facing.x, e.facing.y, e.mode, e.phase, e.boss ? 0.09 : 0.065);
     c.restore();
     setTint(null);
 
@@ -1116,6 +1171,11 @@ export function createView(canvas) {
       }
     }
     if (e.elite) auraFront(c, e, x, y);
+    if (e.asleep) drawDoze(c, e, x, y);
+    else if (clock - m.woke < 0.8) {
+      const k = (clock - m.woke) / 0.8;
+      label(c, x, y - e.r - (e.elite ? 0.95 : 0.4), '!', '#ffd23f', 0.75 + Math.max(0, 0.25 - k) * 2);
+    }
     if (!e.boss && (e.hp < e.maxHp || (e.twist === 'shielded' && e.shield > 0))) {
       const w = Math.max(0.7, e.r * 1.7);
       const by = y - e.r * 1.35 - 0.2;
@@ -1128,6 +1188,17 @@ export function createView(canvas) {
         c.fillRect(x - w / 2, by, w * clamp(e.shield / (e.maxHp * 0.4), 0, 1), 0.06);
       }
     }
+  }
+
+  // Little z's drifting up from a sleeper.
+  function drawDoze(c, e, x, y) {
+    for (let i = 0; i < 2; i++) {
+      const k = (clock * 0.45 + i / 2 + e.id * 0.17) % 1;
+      const s = 0.22 + k * 0.22;
+      c.globalAlpha = Math.sin(k * Math.PI);
+      c.drawImage(zImg, x + e.r * 0.4 + k * 0.35, y - e.r - k * 0.7, s, s);
+    }
+    c.globalAlpha = 1;
   }
 
   function auraBehind(c, e, x, y) {
@@ -1498,9 +1569,27 @@ export function createView(canvas) {
       for (const g of state.gates) taken = arrow(c, g.x, g.y, REWARD_COLOR[g.reward], icon('reward', g.reward), 0.2, taken);
       return;
     }
+    const h = state.hero;
+    let nearest = null;
+    let best = Infinity;
+    let busy = false;
     for (const e of state.enemies) {
-      if (e.boss) arrow(c, e.x, e.y - 0.6, '#ff3d6e', icon('reward', 'boss'), e.r);
-      else if (state.progress.left <= 3) arrow(c, e.x, e.y, '#ff5a3d');
+      if (e.boss) {
+        arrow(c, e.x, e.y - 0.6, '#ff3d6e', icon('reward', 'boss'), e.r);
+        busy = true;
+      } else if (state.progress.left <= 3) arrow(c, e.x, e.y, '#ff5a3d');
+      busy ||= !e.asleep && visible(e.x, e.y, 0.2);
+      const d = Math.hypot(e.x - h.x, e.y - h.y);
+      if (d < best) {
+        best = d;
+        nearest = e;
+      }
+    }
+    // With no fight in sight, point the way to the next one, faintly.
+    if (!busy && nearest && state.status === 'play' && state.progress.left > 3) {
+      c.globalAlpha = 0.65;
+      arrow(c, nearest.x, nearest.y, '#ffffff');
+      c.globalAlpha = 1;
     }
   }
 

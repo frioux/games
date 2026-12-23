@@ -12,7 +12,8 @@
 //   combat:   hit crit die bigdie hurt aegis warn (telegraph tick) spawn (spawn warning)
 //   movement: dash liftoff land fell (swept back) vent
 //   pickups:  mote (pitch climbs when collected quickly) heart chest
-//   run:      wave cleared gate boss phase strike (lightning) death victory
+//   run:      wave wake (a camp stirs) cleared gate boss phase strike (lightning) death victory
+//   finds:    legend (a legendary find) revive (Phoenix Feather)
 
 export function createAudio(isMuted) {
   let ctx = null;
@@ -222,6 +223,15 @@ export function createAudio(isMuted) {
     chest: () => arpeggio([-5, 0, 4, 7, 12], 0.05, { length: 0.16, type: 'triangle' }),
 
     wave: () => arpeggio([-2, 5], 0.11, { length: 0.18, type: 'triangle', volume: 0.11 }),
+    wake: () => {
+      tone(vary(330), { length: 0.1, type: 'square', slide: 1.5, volume: 0.05 });
+      tone(vary(495), { at: 0.09, length: 0.16, type: 'square', slide: 1.2, volume: 0.05 });
+    },
+    legend: () => arpeggio([3, 10, 15, 19, 22, 27], 0.09, { length: 0.4, type: 'triangle', volume: 0.12 }),
+    revive: () => {
+      noise({ length: 0.7, volume: 0.16, freq: 300, slide: 9, type: 'bandpass' });
+      arpeggio([-9, -2, 3, 10, 15, 22], 0.08, { at: 0.1, length: 0.4, type: 'triangle', volume: 0.14 });
+    },
     cleared: () => arpeggio([3, 7, 10, 15, 10, 15], 0.08, { length: 0.24, type: 'triangle', volume: 0.12 }),
     gate: () => {
       noise({ length: 0.35, volume: 0.1, freq: 600, slide: 3, type: 'bandpass' });
@@ -247,7 +257,7 @@ export function createAudio(isMuted) {
   // sound once instead of stacking into a clipped roar.
   const gaps = {
     sling: 70, gullwing: 90, catch: 90, zap: 80, blade: 90, gourd: 90, burst: 90, lance: 90,
-    hit: 50, crit: 70, die: 55, bigdie: 150, mote: 40, warn: 90, spawn: 120, strike: 100,
+    hit: 50, crit: 70, die: 55, bigdie: 150, mote: 40, warn: 90, spawn: 120, strike: 100, wake: 400,
   };
   const DEFAULT_GAP = 30;
 

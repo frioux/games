@@ -4,7 +4,9 @@
 // Returns plain data. Tile (tx,ty) covers [tx,tx+1) x [ty,ty+1); every position below is a tile centre.
 //   { type, w, h, tiles: ('ground'|'void'|'rock'|'thorn'|'vent')[w*h] (index ty*w+tx),
 //     start: {x,y}, spawns: [{x,y}], gates: [{x,y},{x,y}], boss: {x,y},
-//     vents: [{x,y}], treasure: [{kind:'mote'|'heart'|'chest', x, y, value}], stalls: [{x,y}] (peddler only) }
+//     vents: [{x,y}], treasure: [{kind:'mote'|'heart'|'chest', x, y, value}], stalls: [{x,y}] (peddler only),
+//     camps: [{x, y, spots: [{x,y}]}] where foes wait, nearest the start first, the last by the gates
+//     (normal and elite only; empty otherwise) }
 
 export function hashSeed(text) {
   let h = 2166136261;
@@ -208,6 +210,19 @@ function attempt(box, depth, type) {
   }
 
   const centre = (t) => ({ x: t.x + 0.5, y: t.y + 0.5 });
+  // Camps: roomy ground around each blob past the first, far enough from the start to be asleep on arrival.
+  const camps = [];
+  for (const c of calm ? [] : centres.slice(1)) {
+    const spots = [];
+    for (let y = Math.floor(c.y - 5); y <= c.y + 5; y++) {
+      for (let x = Math.floor(c.x - 5); x <= c.x + 5; x++) {
+        if (!open(x, y, 1) || !main[y * w + x]) continue;
+        if (Math.hypot(x - c.x, y - c.y) <= 5 && Math.hypot(x - start.x, y - start.y) >= 9) spots.push(centre({ x, y }));
+      }
+    }
+    if (spots.length >= 6) camps.push({ ...centre(c), spots });
+  }
+  if (!calm && !camps.length) return null;
   const stalls = [];
   if (type === 'peddler') {
     const mid = Math.floor(h / 2);
@@ -217,7 +232,7 @@ function attempt(box, depth, type) {
 
   return {
     type, w, h, tiles,
-    start: centre(start), spawns, gates: gates.map(centre), boss, vents, treasure, stalls,
+    start: centre(start), spawns, gates: gates.map(centre), boss, vents, treasure, stalls, camps,
   };
 }
 

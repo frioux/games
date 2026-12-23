@@ -190,6 +190,8 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 }
 .entry b { font-size: 0.98rem; line-height: 1.15; }
 .entry small { font-size: 0.8rem; line-height: 1.3; color: var(--soft); }
+.entry.rare { box-shadow: inset 0 0 0 3px #4a9bff, var(--lift); }
+.entry.legendary { box-shadow: inset 0 0 0 3px #ffb820, 0 0 18px rgba(255, 196, 40, 0.85); }
 .entry.unknown { background: rgba(255, 255, 255, 0.55); box-shadow: none; justify-content: center; }
 .entry.unknown b { font-size: 1.4rem; color: var(--soft); }
 
@@ -266,7 +268,8 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .banner small { display: block; font-weight: 800; font-size: 0.95rem; text-shadow: 0 1px 3px #0b2f63, 0 0 8px #0b2f63; }
 .banner.danger b { text-shadow: 0 3px 0 #a3153f, 0 0 16px rgba(120, 0, 50, 0.7); }
 .banner.good b { text-shadow: 0 3px 0 #08786b, 0 0 14px rgba(0, 70, 60, 0.6); }
-.banner.sky, .banner.danger { animation-duration: 2.8s; }
+.banner.gold b { color: #ffe45c; text-shadow: 0 3px 0 #b34a00, 0 0 18px rgba(255, 120, 0, 0.8); }
+.banner.sky, .banner.danger, .banner.gold { animation-duration: 2.8s; }
 
 #toasts { position: absolute; top: 134px; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; }
 .toast {
@@ -430,6 +433,21 @@ body:has(#overlay.choice:not([hidden])) :is(.progress, #boss, #banner, #toasts, 
 .card b { display: block; font-size: 1.15rem; font-weight: 900; line-height: 1.15; }
 .card small { display: block; font-size: 0.89rem; line-height: 1.3; }
 .tag { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 1px 0 3px; font-size: 0.76rem; font-weight: 800; color: var(--blue); }
+.rarity { display: inline-block; padding: 0 7px; border-radius: 999px; background: #e6ebf2; color: #4d5b72; font-size: 0.66rem; font-weight: 900; line-height: 1.6; text-transform: uppercase; letter-spacing: 0.05em; }
+.rarity.rare { background: #d5eaff; color: #1556b8; }
+.rarity.legendary { background: linear-gradient(90deg, #ffd23f, #ffefaa, #ffb020); color: #5a3200; }
+.card.common { border-color: #c3cddc; }
+.card.rare { border-color: #4a9bff; box-shadow: 0 5px 0 #9cc8ff, 0 0 18px rgba(74, 155, 255, 0.75); }
+.card.legendary { border-color: #ffb820; background: linear-gradient(115deg, #fff8dc 30%, #fff 45%, #ffe9a0 60%, #fff8dc 75%) 0 0 / 300% 100%; box-shadow: 0 5px 0 #e59a1c, 0 0 26px rgba(255, 196, 40, 0.95); animation: rise 0.4s cubic-bezier(0.2, 1.3, 0.4, 1) backwards, shimmer 2.8s linear infinite; }
+
+/* A find is a reveal, not a list: one card in the middle of the screen. */
+.sheet.offer.found { max-width: 300px; margin: auto; }
+.found .card { flex-direction: column; gap: 7px; padding: 18px 16px 14px; text-align: center; animation: reveal 0.45s cubic-bezier(0.2, 1.5, 0.4, 1) backwards; }
+.found .card.legendary { animation: reveal 0.45s cubic-bezier(0.2, 1.5, 0.4, 1) backwards, shimmer 2.8s linear infinite; }
+.found .card .body { flex: none; width: 100%; }
+.found .card .tag { justify-content: center; }
+.take { align-self: stretch; margin-top: 4px; padding: 11px; border-radius: 14px; background: linear-gradient(180deg, #ff8a5c, #f2542d); color: #fff; font-weight: 900; font-size: 1.05rem; text-align: center; }
+
 .price { flex: none; display: flex; align-items: center; gap: 3px; padding: 4px 9px; border-radius: 999px; background: #fff1cf; font-weight: 900; }
 .card.poor { filter: grayscale(0.9); opacity: 0.68; }
 .card.poor.pulse { animation: shake 0.35s ease; }
@@ -493,6 +511,7 @@ noscript { position: fixed; inset: 40% 0; text-align: center; color: #fff; }
   .card { padding: 8px 10px; }
   .card small { font-size: 0.83rem; }
   .sheet h2 { font-size: 1.45rem; }
+  .found .card > .icon { width: 68px !important; height: 68px !important; }
 }
 
 @media (orientation: landscape) and (max-height: 620px) {
@@ -515,6 +534,10 @@ noscript { position: fixed; inset: 40% 0; text-align: center; color: #fff; }
   .offer .btn { align-self: center; min-height: 40px; padding: 6px 18px; }
   .strip { display: flex; align-items: center; justify-content: center; gap: 10px; }
   .strip p { margin: 0; }
+  .sheet.offer.found { max-width: 340px; }
+  .found .cards .card { flex: none; padding: 8px 14px; gap: 3px; }
+  .found .card > .icon { width: 48px !important; height: 48px !important; }
+  .take { padding: 6px; }
   #banner { top: 22%; }
   #hint { max-width: 420px; margin-bottom: -52px; font-size: 0.82rem; padding: 6px 12px; }
 }
@@ -524,6 +547,8 @@ noscript { position: fixed; inset: 40% 0; text-align: center; color: #fff; }
 @keyframes drift { from { left: -200px; } to { left: 110%; } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; transform: translateY(46px); } }
+@keyframes reveal { from { opacity: 0; transform: scale(0.4) rotate(-6deg); } }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -50% 0; } }
 @keyframes hero-title { from { opacity: 0; transform: scale(0.5); } }
 @keyframes banner {
   0% { opacity: 0; transform: translateX(-40px); }
@@ -544,7 +569,7 @@ noscript { position: fixed; inset: 40% 0; text-align: center; color: #fff; }
 
 @media (prefers-reduced-motion: reduce) {
   .clouds i { animation-play-state: paused; }
-  .sheet, .card, .opening .offer h2, .pulse, .card.poor.pulse { animation: none; }
+  .sheet, .card, .card.legendary, .found .card, .found .card.legendary, .opening .offer h2, .pulse, .card.poor.pulse { animation: none; }
   .sparks { display: none; }
   /* Banners and toasts still need to leave, so they only fade. */
   .banner, .toast { animation-name: blink; }

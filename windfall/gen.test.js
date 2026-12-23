@@ -48,6 +48,16 @@ for (const type of ['normal', 'elite', 'boss', 'peddler']) {
         if (x === 0 || y === 0 || x === isl.w - 1 || y === isl.h - 1) assert.equal(isl.tiles[i], 'void', label);
       }
       for (const v of isl.vents) assert.equal(tileAt(isl, v), 'vent', label);
+      // Foes wait in camps on the way up, never within sight of the start.
+      assert.equal(isl.camps.length > 0, type === 'normal' || type === 'elite', label);
+      for (const camp of isl.camps) {
+        assert.ok(camp.spots.length >= 6, label);
+        for (const p of camp.spots) {
+          assert.ok(main.has(p) && tileAt(isl, p) === 'ground', label);
+          assert.ok(Math.hypot(p.x - isl.start.x, p.y - isl.start.y) >= 9, label);
+        }
+      }
+      if (isl.camps.length) assert.ok(isl.camps.at(-1).y < isl.h / 3, `${label}: the last camp is by the gates`);
     });
   });
 }

@@ -1,7 +1,7 @@
 // Screens, menus, input and the game loop.
 import { drawHeroScene, drawIcon } from './art.js';
 import { createAudio } from './audio.js';
-import { BOSSES, CHARMS, CREATURES, ISLANDS_PER_SKY, SKIES, WEAPONS } from './content.js';
+import { BOSSES, CHARMS, CREATURES, ISLANDS_PER_SKY, RARITIES, SKIES, WEAPONS } from './content.js';
 import { choose, createRun, step, TICK } from './engine.js';
 import * as store from './storage.js';
 import { createView } from './view.js';
@@ -59,6 +59,8 @@ const levelPips = (level, max) => {
   el.setAttribute('aria-label', `level ${level} of ${max}`);
   return el;
 };
+
+const rarityLabel = (rarity) => element('span', `rarity ${rarity}`, RARITIES[rarity].name);
 
 // Wings describes each level separately; every other charm has one line.
 const charmText = (id, level) => CHARMS[id].levels?.[level - 1] ?? CHARMS[id].text;
@@ -182,6 +184,10 @@ function showCodex() {
       const seen = found.includes(id);
       const tile = element('article', seen ? 'entry' : 'entry unknown');
       tile.append(icon(seen ? kind : 'ui', seen ? id : 'unknown', 52), element('b', '', seen ? entry.name : '?'));
+      if (seen && entry.rarity) {
+        tile.classList.add(entry.rarity);
+        tile.append(rarityLabel(entry.rarity));
+      }
       // Wings has no single line, so show what its first level does.
       if (seen) tile.append(element('small', '', entry.text ?? entry.levels[0]));
       else tile.setAttribute('aria-label', 'Not found yet');
@@ -316,7 +322,8 @@ function handle(events) {
         break;
       case 'hit':
         // Burning ticks all the time and would drown out real hits.
-        if (event.source !== 'burn') audio.play(event.crit ? 'crit' : 'hit');
+        if (event.source === 'tempest') audio.play('strike');
+        else if (event.source !== 'burn') audio.play(event.crit ? 'crit' : 'hit');
         break;
       case 'enemyDie':
         audio.play(event.boss || event.elite ? 'bigdie' : 'die');
@@ -334,6 +341,13 @@ function handle(events) {
       case 'heroBlock':
         audio.play('aegis');
         toast('charm', 'aegis', 'Aegis popped');
+        break;
+      case 'revive':
+        audio.play('revive');
+        audio.buzz([60, 40, 60, 40, 200]);
+        game.hitstop = 0.3;
+        pulse($('#hearts'));
+        banner('Phoenix Feather', 'You rise again', 'gold');
         break;
       case 'heal':
         audio.play('heart');
@@ -354,13 +368,16 @@ function handle(events) {
       case 'pickup':
         audio.play(event.kind);
         if (event.kind === 'heart') toast('ui', 'heart', 'Heart found');
-        if (event.kind === 'chest') toast('shop', 'charm', 'Treasure chest!');
+        if (event.kind === 'chest') toast('shop', 'charm', event.value > 1 ? 'Lucky chest!' : 'Treasure chest!');
         break;
       case 'telegraph':
         audio.play('warn');
         break;
       case 'spawnWarn':
         audio.play('spawn');
+        break;
+      case 'wake':
+        audio.play('wake');
         break;
       case 'waveStart':
         audio.play('wave');
@@ -381,7 +398,7 @@ function handle(events) {
         banner(`${BOSSES[event.kind].name} is enraged`, '', 'danger');
         break;
       case 'offer':
-        audio.play('card');
+        audio.play(event.offer.found && event.offer.choices[0].rarity === 'legendary' ? 'legend' : 'card');
         break;
       case 'pick':
         remember(event);
@@ -483,7 +500,7 @@ function syncHud() {
   const boss = state.enemies.find((enemy) => enemy.boss);
   let wave = '';
   if (state.status === 'cleared') wave = state.map?.type === 'peddler' ? 'Shop open' : 'Pick a gate';
-  else if (!boss && progress.wave && progress.left) wave = progress.wave < progress.waves ? `Wave ${progress.wave} of ${progress.waves}` : `${progress.left} left`;
+  else if (!boss && progress.wave && progress.left) wave = `${progress.left} left`;
   changed('wave', wave, () => (hud.wave.textContent = wave));
 
   changed('boss', boss ? `${boss.kind}/${Math.ceil((boss.hp / boss.maxHp) * 200)}` : '', () => {
@@ -737,6 +754,9 @@ document.addEventListener('click', (event) => {
 
 // ---------------------------------------------------------------- offer cards
 
+// What the button on a lone find says.
+const TAKE = { charm: 'Take it', weapon: 'Swap to this', upgrade: 'Sharpen' };
+
 // Shows the menu the engine is waiting on, once.
 function syncOffer() {
   const { state } = game;
@@ -752,19 +772,22 @@ function cardDetails(choice) {
   if (kind === 'charm') {
     const { max } = CHARMS[id];
     const note = level > 1 ? `${CHARMS[id].name} ${level} of ${max}` : max > 1 ? `New, up to ${max}` : 'New';
-    return { art: ['charm', id], tag: note, level: max > 1 ? [level, max] : null };
+    return { art: ['charm', id], tag: note, level: max > 1 ? [level, max] : null, rarity: choice.rarity };
   }
   if (kind === 'weapon') {
     const tag = game.offer.type === 'weapon' ? 'Weapon' : `Swap, level ${level}`;
     return { art: ['weapon', id], tag, level: [level, 3] };
   }
   if (kind === 'upgrade') return { art: ['weapon', id], tag: `Upgrade to level ${level}`, level: [level, 3] };
-  if (kind === 'hone') return { art: ['shop', 'hone'], tag: 'Upgrade or swap' };
+  if (kind === 'hone') {
+    const next = Math.min(3, hero.weapon.level + 1);
+    return { art: ['shop', 'hone'], tag: `Upgrade to level ${next}`, level: [next, 3] };
+  }
   return { art: ['shop', 'heart'], tag: `You have ${hero.hp} of ${hero.maxHp} hearts` };
 }
 
 function showOffer(offer) {
-  const sheet = element('div', 'sheet offer');
+  const sheet = element('div', offer.found ? 'sheet offer found' : 'sheet offer');
   const opening = offer.type === 'weapon';
   const head = element('header');
   head.append(element('h2', '', offer.type === 'shop' ? 'The Peddler' : offer.title));
@@ -792,8 +815,13 @@ function showOffer(offer) {
     const body = element('span', 'body');
     const tag = element('span', 'tag', details.tag);
     if (details.level) tag.append(levelPips(...details.level));
+    if (details.rarity) {
+      card.classList.add(details.rarity);
+      body.append(rarityLabel(details.rarity));
+    }
     body.append(element('b', '', choice.name), tag, element('small', '', choice.text));
-    card.append(icon(...details.art, 56), body);
+    card.append(icon(...details.art, offer.found ? 96 : 56), body);
+    if (offer.found) card.append(element('span', 'take', TAKE[choice.kind]));
     if (choice.price) {
       const price = element('span', 'price');
       price.append(icon('ui', 'mote', 18), String(choice.price));
@@ -823,7 +851,7 @@ function showOffer(offer) {
     sheet.append(skip);
   }
   if (!opening) sheet.append(buildStrip());
-  openOverlay(opening ? 'choice opening' : 'choice', sheet);
+  openOverlay(opening ? 'choice opening' : offer.found ? 'choice found' : 'choice', sheet);
 }
 
 // The current build, under the cards: tap an icon to read what it does.
@@ -878,6 +906,7 @@ function buildSummary() {
     const body = element('span');
     const name = element('b', '', item.name);
     if (item.max > 1) name.append(levelPips(item.level, item.max));
+    if (item.kind === 'charm') name.append(rarityLabel(CHARMS[item.id].rarity));
     body.append(name, element('small', '', item.text));
     row.append(icon(item.kind, item.id, 36), body);
     list.append(row);

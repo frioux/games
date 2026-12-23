@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addEnemy, choose, createRun, loadIsland, step, TICK } from './engine.js';
 import { CHARMS, ISLANDS_PER_SKY, WEAPONS } from './content.js';
+import { generateIsland } from './gen.js';
 
 // ---------------------------------------------------------------- hand-made islands
 
@@ -251,10 +252,13 @@ test('a gourd arcs to its target and bursts, splitting at level 3', () => {
 // ---------------------------------------------------------------- charms
 
 // Opening a chest is the quickest way to a charm offer.
+// A menu of three charms, as a Choice island gives when its last foe falls.
 function chest(charms, maxHp = 4, seed = 1) {
-  const s = room(['     ', ' @C. ', '     '], { charms, seed });
+  const s = room(['     ', ' @GG ', '     '], { charms, seed, reward: 'pick', waves: [['mite']] });
   s.hero.maxHp = s.hero.hp = maxHp;
-  hold(s, 0.3, RIGHT);
+  s.waveList = [];
+  s.clearWait = TICK;
+  hold(s, TICK);
   assert.equal(s.status, 'reward');
   return s;
 }
@@ -286,7 +290,69 @@ test('a choice applies the charm and resumes play', () => {
   const events = choose(s, 0);
   assert.equal(of(events, 'pick')[0].id, id);
   assert.equal(s.hero.charms[id], 1);
+  assert.equal(s.status, 'cleared');
+});
+
+test('a chest holds one find: a charm as luck has it, or now and then a weapon to take or leave', () => {
+  const open = (value, seed) => {
+    const s = room(['     ', ' @C. ', '     '], { seed });
+    s.pickups[0].value = value;
+    hold(s, 0.3, RIGHT);
+    assert.equal(s.status, 'reward');
+    assert.ok(s.offer.found && s.offer.choices.length === 1);
+    return s;
+  };
+  const tally = (value) => {
+    const seen = { common: 0, rare: 0, legendary: 0, weapon: 0 };
+    for (let seed = 0; seed < 600; seed++) {
+      const { offer } = open(value, seed);
+      const [c] = offer.choices;
+      assert.equal(offer.canSkip, c.kind === 'weapon');
+      if (c.kind === 'charm') assert.equal(c.rarity, CHARMS[c.id].rarity);
+      seen[c.kind === 'weapon' ? 'weapon' : c.rarity]++;
+    }
+    return seen;
+  };
+  const plain = tally(1);
+  const lucky = tally(2);
+  assert.ok(plain.weapon > 60 && plain.weapon < 180, 'about one chest in five');
+  assert.ok(plain.common > plain.rare * 2 && plain.rare > plain.legendary * 3 && plain.legendary > 0, JSON.stringify(plain));
+  assert.ok(lucky.legendary > plain.legendary * 2 && lucky.rare > plain.rare, JSON.stringify(lucky));
+  let s = open(1, 0);
+  for (let seed = 1; s.offer.choices[0].kind !== 'weapon'; seed++) s = open(1, seed);
+  const mine = { ...s.hero.weapon };
+  choose(s, -1);
+  assert.deepEqual([s.hero.weapon, s.status], [mine, 'play']);
+});
+
+test('the phoenix feather saves the hero once, tempest strikes by itself, sunforged hits harder', () => {
+  const s = room(open(), { charms: { phoenix: 1 } });
+  s.hero.hp = 1;
+  const foe = dummy(s, 9.5, 7.5);
+  const mite = addEnemy(s, 'mite', 8.3, 7.5, { cool: 0 });
+  const events = hold(s, 2);
+  assert.deepEqual(of(events, 'revive'), [{ type: 'revive', hp: 3 }]);
   assert.equal(s.status, 'play');
+  assert.ok(foe.hp < 500);
+  assert.ok(mite.dead, 'the blast clears a space');
+  s.hero.hp = 1;
+  s.hero.invuln = 0;
+  addEnemy(s, 'mite', 8.3, 7.5, { cool: 0, hp: 1e6 });
+  hold(s, 6);
+  assert.equal(s.status, 'dead', 'only once');
+
+  const hits = (charms) => {
+    const t = room(open(), { weapon: 'lance', charms });
+    dummy(t, 9.5, 7.5);
+    return of(hold(t, 4), 'hit');
+  };
+  assert.ok(hits({ tempest: 1 }).some((e) => e.source === 'tempest'));
+  assert.ok(hits({}).every((e) => e.source !== 'tempest'));
+  const strong = room(open(), { charms: { sunforged: 1 } });
+  const weak = room(open(), {});
+  for (const t of [strong, weak]) dummy(t, 9.5, 7.5);
+  const sum = (t) => of(hold(t, 3), 'hit').reduce((n, e) => n + e.amount, 0);
+  assert.ok(sum(strong) > sum(weak) * 1.7);
 });
 
 test('heart charms change maximum hearts', () => {
@@ -428,6 +494,50 @@ function finish(s) {
   return events;
 }
 
+test('foes wait asleep in camps up the island and wake when the hero comes near or hurts one', () => {
+  const island = generateIsland({ seed: 3, depth: 0 });
+  const waves = [['mite', 'mite', 'spitter'], ['ram', 'elite:lobber']];
+  const fresh = () => {
+    const s = createRun({ seed: 5, weapon: 'sling' });
+    loadIsland(s, island, { waves });
+    return s;
+  };
+  const s = fresh();
+  assert.equal(s.enemies.length, 5);
+  assert.deepEqual([s.progress.left, s.progress.wave, s.progress.waves], [5, 2, 2]);
+  assert.ok(s.enemies.every((e) => e.asleep && Math.hypot(e.x - s.hero.x, e.y - s.hero.y) > 8));
+  const [near, far] = [0, 1].map((camp) => s.enemies.filter((e) => e.camp === camp));
+  assert.deepEqual([near.length, far.length], [3, 2]);
+  assert.ok(far[1].elite && far[1].twist);
+  const mean = (list) => list.reduce((n, e) => n + e.y, 0) / list.length;
+  assert.ok(mean(far) < mean(near) - 5 && mean(near) < s.hero.y - 5, 'each camp is further up than the last');
+  const still = s.enemies.map((e) => [e.x, e.y]);
+  const waiting = hold(s, 8);
+  assert.deepEqual(s.enemies.map((e) => [e.x, e.y]), still, 'standing at the start brings nobody');
+  assert.equal(waiting.filter((e) => ['wake', 'waveStart', 'spawnWarn', 'telegraph'].includes(e.type)).length, 0);
+  assert.equal(s.status, 'play');
+
+  s.hero.x = near[0].x + 3;
+  s.hero.y = near[0].y;
+  assert.deepEqual(of(hold(s, TICK), 'wake').map((e) => e.count), [3]);
+  assert.ok(near.every((e) => !e.asleep) && far.every((e) => e.asleep));
+  hold(s, 0.5);
+  assert.notDeepEqual([near[0].x, near[0].y], still[0]);
+
+  const hurt = fresh();
+  hurt.gourds.push({ id: 9000, x: 0, y: 0, sx: 0, sy: 0, tx: hurt.enemies[4].x, ty: hurt.enemies[4].y, progress: 0.999, dur: 1, radius: 0.5, damage: 1, split: 0, small: false });
+  assert.deepEqual(of(hold(hurt, TICK), 'wake').map((e) => e.count), [2]);
+  assert.ok(hurt.enemies.slice(0, 3).every((e) => e.asleep));
+});
+
+test('an elite drops a lucky chest', () => {
+  const s = room(open(), {});
+  const big = addEnemy(s, 'ram', 3.5, 3.5, { elite: true, mode: 'recover', t: 1e9 });
+  big.hp = 0.01;
+  killAll(s);
+  assert.deepEqual(s.pickups.filter((p) => p.kind === 'chest').map((p) => p.value), [2]);
+});
+
 test('waves arrive with a warning, then the island clears and gates open', () => {
   const s = room(SPAWNS, { weapon: 'lance', waves: [['mite', 'mite'], ['spitter']] });
   assert.equal(s.progress.left, 3);
@@ -443,6 +553,7 @@ test('waves arrive with a warning, then the island clears and gates open', () =>
   assert.equal(of(events, 'gateOpen').length, 2);
   assert.equal(s.status, 'reward');
   assert.equal(s.offer.type, 'charm');
+  assert.ok(s.offer.found && s.offer.choices.length === 1, 'a charm island gives a find, not a pick');
   assert.equal(s.progress.left, 0);
   assert.equal(s.stats.kills, 3);
   choose(s, 0);
@@ -467,18 +578,20 @@ test('walking into a gate leads to an island with that reward', () => {
   assert.equal(s.progress.reward, gate.reward);
 });
 
-test('hone upgrades or swaps at the same level and can be skipped', () => {
+test('hone sharpens the weapon, and is not offered once it is as sharp as it gets', () => {
   const s = room(SPAWNS, { waves: [['mite']], reward: 'hone', level: 2 });
   finish(s);
   assert.equal(s.offer.type, 'hone');
-  assert.deepEqual(s.offer.choices.map((c) => [c.kind, c.level]), [['upgrade', 3], ['weapon', 2], ['weapon', 2]]);
-  const swap = s.offer.choices[1].id;
-  choose(s, 1);
-  assert.deepEqual(s.hero.weapon, { id: swap, level: 2 });
-  const skip = room(SPAWNS, { waves: [['mite']], reward: 'hone' });
-  finish(skip);
-  choose(skip, -1);
-  assert.equal(skip.status, 'cleared');
+  assert.deepEqual(s.offer.choices.map((c) => [c.kind, c.level]), [['upgrade', 3]]);
+  assert.deepEqual(choose(s, -1), [], 'not a choice');
+  choose(s, 0);
+  assert.deepEqual(s.hero.weapon, { id: 'sling', level: 3 });
+  assert.equal(s.status, 'cleared');
+  for (let seed = 0; seed < 60; seed++) {
+    const sharp = room(SPAWNS, { waves: [['mite']], reward: 'feast', level: 3, seed });
+    finish(sharp);
+    assert.ok(sharp.gates.every((g) => g.reward !== 'hone'));
+  }
 });
 
 // An island of a chosen kind, reached the way a player would: through a gate.
@@ -517,18 +630,20 @@ test('a peddler sells for motes and leaving is free', () => {
   assert.equal(s.status, 'cleared', 'does not reopen until the hero steps off');
   s.hero.motes = 200;
   visit(1);
+  const price = s.stalls[1].price;
+  assert.equal(price, { common: 30, rare: 45, legendary: 70 }[s.stalls[1].rarity]);
+  assert.equal(s.offer.choices[0].rarity, s.stalls[1].rarity);
   choose(s, 0);
-  assert.equal(s.hero.motes, 170);
+  assert.equal(s.hero.motes, 200 - price);
   assert.equal(s.hero.charms[s.stalls[1].id], 1);
   assert.equal(s.stalls[1].sold, true);
   visit(3);
   choose(s, 0);
-  assert.equal(s.status, 'reward');
-  assert.equal(s.hero.motes, 170, 'pay only when something is chosen');
-  choose(s, 0);
-  assert.equal(s.hero.motes, 130);
+  assert.equal(s.hero.motes, 160 - price);
   assert.equal(s.hero.weapon.level, 2);
   assert.equal(s.status, 'cleared');
+  s.hero.weapon.level = 3;
+  assert.deepEqual(through('peddler').stalls.map((t) => t.item), ['heart', 'charm', 'charm', 'hone']);
 });
 
 test('the fourth island has one gate, to the boss, and elites bring a twist', () => {
