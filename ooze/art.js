@@ -1,20 +1,38 @@
 // Drawings that belong to no one world: the slime and its globs, plus the way into every world's
 // drawings of its kinds.
-import { INK, TAU, dot, hash, line, lumpy, nib } from './paint.js';
+import { INK, TAU, dot, line, lumpy, nib } from './paint.js';
 import { ART } from './worlds/art.js';
 
+// The colours of the player, of the player in a frenzy, and of the other oozes.
+export const SLIMES = {
+  player: { body: '#ffd60a', low: 'rgba(240,160,0,0.34)', mid: '#ffdc14', high: '#ffe948', vein: 'rgba(212,142,0,0.75)', ink: '#83560a' },
+  frenzy: { body: '#ff9d1f', low: 'rgba(226,60,20,0.4)', mid: '#ffb02e', high: '#ffd45c', vein: 'rgba(214,60,10,0.8)', ink: '#8a2a0c' },
+  rivalGreedy: { body: '#f58aa6', low: 'rgba(190,50,100,0.32)', mid: '#f796af', high: '#fbb9c9', vein: 'rgba(196,66,110,0.7)', ink: '#7c2446' },
+  rivalSkittish: { body: '#8fd8c4', low: 'rgba(30,130,120,0.3)', mid: '#9ce0cd', high: '#c4f0e2', vein: 'rgba(50,146,130,0.65)', ink: '#1f5f57' },
+  rivalBully: { body: '#8f9be0', low: 'rgba(50,50,140,0.36)', mid: '#9ba7e6', high: '#c0c9f4', vein: 'rgba(66,74,168,0.7)', ink: '#2f3470' },
+};
+
+const rivalArt = (kind) => ({
+  shape: [0, 1, 1],
+  colour: SLIMES[kind].body,
+  icon: [0.36, 0],
+  draw: (c, o) => drawSlime(c, { r: 1, t: o.t + o.seed, px: o.px, kind, scowl: kind === 'rivalBully', big: kind === 'rivalSkittish' }),
+});
+const RIVAL_ART = Object.fromEntries(['rivalGreedy', 'rivalSkittish', 'rivalBully'].map((kind) => [kind, rivalArt(kind)]));
+
 // The drawing of a kind: { shape, colour, icon, lift, draw }.
-export const kindArt = (kind) => ART[kind];
+export const kindArt = (kind) => ART[kind] ?? RIVAL_ART[kind];
 
 // Draws a kind around (0, 0) with radius 1, facing +x. The caller has already scaled and rotated.
 export function drawKind(c, kind, o) {
-  ART[kind].draw(c, o);
+  kindArt(kind).draw(c, o);
 }
 
 // Ready-made options for a still drawing: `heading` sets where the light falls from.
 export function pose(o, { seed = 1, t = 0, phase = 0, mood = 'idle', px = 30, heading = 0, look = 0 } = {}) {
   const cos = Math.cos(heading), sin = Math.sin(heading);
   o.seed = seed;
+  o.px = px;
   o.t = t;
   o.phase = phase;
   o.mood = mood;
@@ -34,7 +52,7 @@ export function icon(kind, size = 34, { silhouette = false } = {}) {
   canvas.style.width = canvas.style.height = `${size}px`;
   const c = canvas.getContext('2d');
   // Kinds with long tails or trails need more room, and are shifted to stay in the middle.
-  const [fit, offset] = ART[kind]?.icon ?? [0.4, 0];
+  const [fit, offset] = kindArt(kind)?.icon ?? [0.4, 0];
   const px = size * fit;
   const heading = -0.55;
   c.scale(ratio, ratio);
@@ -61,9 +79,12 @@ const rimX = new Float64Array(RIM);
 const rimY = new Float64Array(RIM);
 const angleBetween = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
-// s = { r, t, px, vx, vy, aimX, aimY, ripple, pucker, grey }, drawn around (0, 0) in world units.
-// `ripple` and `pucker` run from 0 to 1.
-export function drawSlime(c, { r, t, px, vx = 0, vy = 0, aimX = 1, aimY = 0, ripple = 0, pucker = 0 }) {
+// s = { r, t, px, vx, vy, aimX, aimY, ripple, pucker, stretch, kind, scowl, big, gape },
+// drawn around (0, 0) in world units. `ripple`, `pucker` and `gape` (an open mouth) run from 0 to 1,
+// `stretch` from -1 (squashed) to 1 (drawn out), `kind` is a key of SLIMES; `scowl` and `big` are
+// for the eyes.
+export function drawSlime(c, { r, t, px, vx = 0, vy = 0, aimX = 1, aimY = 0, ripple = 0, pucker = 0, stretch = 0, kind = 'player', scowl = false, big = false, gape = 0 }) {
+  const colours = SLIMES[kind];
   const speed = Math.min(1, Math.hypot(vx, vy) / (r * 5));
   const heading = speed > 0.02 ? Math.atan2(vy, vx) : Math.atan2(aimY, aimX);
   const rear = Math.atan2(-aimY, -aimX);
@@ -101,18 +122,18 @@ export function drawSlime(c, { r, t, px, vx = 0, vy = 0, aimX = 1, aimY = 0, rip
 
   c.save();
   c.rotate(heading);
-  c.scale(1 + speed * 0.12, 1 - speed * 0.07);
+  c.scale(1 + speed * 0.12 + stretch * 0.3, 1 - speed * 0.07 - stretch * 0.2);
   c.rotate(-heading);
 
   outline();
-  c.fillStyle = '#ffd60a';
+  c.fillStyle = colours.body;
   c.fill();
   c.save();
   c.clip();
   // Shade low and to the right, a pale wash high and to the left.
-  dot(c, 0, 0, r * 1.5, r * 1.5, 'rgba(240,160,0,0.34)');
-  dot(c, -r * 0.2, -r * 0.24, r * 0.98, r * 0.96, '#ffdc14');
-  dot(c, -r * 0.3, -r * 0.36, r * 0.56, r * 0.5, '#ffe948');
+  dot(c, 0, 0, r * 1.5, r * 1.5, colours.low);
+  dot(c, -r * 0.2, -r * 0.24, r * 0.98, r * 0.96, colours.mid);
+  dot(c, -r * 0.3, -r * 0.36, r * 0.56, r * 0.5, colours.high);
   c.restore();
 
   // Veins running out from the middle, forking once.
@@ -121,31 +142,41 @@ export function drawSlime(c, { r, t, px, vx = 0, vy = 0, aimX = 1, aimY = 0, rip
     const a = i * 1.26 + 0.7 + Math.sin(t * 0.6 + i) * 0.18;
     const mx = Math.cos(a + 0.3) * r * 0.42, my = Math.sin(a + 0.3) * r * 0.42;
     const ex = Math.cos(a) * r * 0.76, ey = Math.sin(a) * r * 0.76;
-    line(c, r * 0.06, 'rgba(212,142,0,0.75)', 0, 0, mx, my, ex, ey);
-    line(c, r * 0.035, 'rgba(212,142,0,0.7)', mx * 0.95, my * 0.95, Math.cos(a + 0.45) * r * 0.62, Math.sin(a + 0.45) * r * 0.62, Math.cos(a + 0.5) * r * 0.8, Math.sin(a + 0.5) * r * 0.8);
+    line(c, r * 0.06, colours.vein, 0, 0, mx, my, ex, ey);
+    line(c, r * 0.035, colours.vein, mx * 0.95, my * 0.95, Math.cos(a + 0.45) * r * 0.62, Math.sin(a + 0.45) * r * 0.62, Math.cos(a + 0.5) * r * 0.8, Math.sin(a + 0.5) * r * 0.8);
   }
   dot(c, -r * 0.42, -r * 0.5, r * 0.25, r * 0.13, 'rgba(255,253,225,0.95)', -0.7);
   dot(c, -r * 0.62, -r * 0.24, r * 0.07, r * 0.07, 'rgba(255,253,225,0.9)');
 
   outline();
-  nib(c, ink, '#83560a');
+  nib(c, ink, colours.ink);
 
   // Two small eyes, looking where it is going.
   const ex = aimX * r * 0.3, ey = aimY * r * 0.3;
   const blink = Math.sin(t * 0.9) > 0.995 ? 0.15 : 1;
+  if (gape > 0.05) {
+    dot(c, aimX * r * 0.62, aimY * r * 0.62, r * 0.2 * gape, r * 0.34 * gape, '#7a2418', Math.atan2(aimY, aimX));
+    nib(c, ink * 0.7, colours.ink);
+  }
   for (const side of [-1, 1]) {
     const x = ex - aimY * side * r * 0.24, y = ey + aimX * side * r * 0.24;
-    dot(c, x, y, r * 0.155, r * 0.165 * blink, '#2c1a0c');
+    if (big) dot(c, x, y, r * 0.23, r * 0.24, '#fff');
+    dot(c, x, y, r * 0.155 * (big ? 0.8 : 1), r * 0.165 * blink * (big ? 0.8 : 1), '#2c1a0c');
     dot(c, x + aimX * r * 0.035 - r * 0.045, y + aimY * r * 0.035 - r * 0.055 * blink, r * 0.05, r * 0.05 * blink, '#fff');
+    if (scowl) {
+      const up = 0.2 * r;
+      line(c, r * 0.085, colours.ink, x + aimX * up * 0.55 - aimY * side * r * -0.13, y + aimY * up * 0.55 + aimX * side * r * -0.13, x + aimX * up * 1.15 - aimY * side * r * 0.15, y + aimY * up * 1.15 + aimX * side * r * 0.15);
+    }
   }
   c.restore();
 }
 
 // A squirted droplet, around (0, 0).
-export function drawGlob(c, r, px, seed, t) {
+export function drawGlob(c, r, px, seed, t, kind = 'player') {
+  const { body, high } = SLIMES[kind];
   lumpy(c, 0, 0, r, r, 0.22 + Math.sin(t * 5 + seed) * 0.06, seed, 8);
-  c.fillStyle = '#ffd60a';
+  c.fillStyle = body;
   c.fill();
   nib(c, (Math.min(2.2, Math.max(1, px * 0.12)) / px) * r, '#9a6a08');
-  dot(c, -r * 0.3, -r * 0.34, r * 0.28, r * 0.18, '#fff6a8', -0.7);
+  dot(c, -r * 0.3, -r * 0.34, r * 0.28, r * 0.18, high, -0.7);
 }

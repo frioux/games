@@ -1,7 +1,7 @@
 // The Kitchen's drawings (see index.js for the format). Moonlit tiles underfoot, and whatever got
 // left out.
 import {
-  INK, TAU, blot, cellRandom, dot, eachCell, eye, fillBlot, hash, inked, leg, line, lumpy, nib, oval,
+  INK, TAU, blot, cellRandom, dot, eachCell, fillCells, eye, fillBlot, hash, inked, leg, line, lumpy, nib, oval,
   pick, prowl, shade, shine, sixLegs, wash,
 } from '../paint.js';
 
@@ -674,16 +674,13 @@ const art = {
 // Flour dust and grit.
 function dust(c, box, size) {
   for (const [n, colour] of [[0, 'rgba(62,82,104,0.3)'], [1, 'rgba(240,246,244,0.62)'], [2, 'rgba(150,116,80,0.26)']]) {
-    c.beginPath();
-    eachCell(box, size, 0, (ix, iy, x, y) => {
+    fillCells(c, box, size, colour, (ix, iy, x, y) => {
       for (let i = 0; i < 3; i++) {
         const k = n * 3 + i;
         const r = size * (0.012 + 0.02 * cellRandom(ix, iy, 0, k + 20));
         blot(c, x + cellRandom(ix, iy, 0, k) * size, y + cellRandom(ix, iy, 0, k + 10) * size, r, r * 0.7, k);
       }
     });
-    c.fillStyle = colour;
-    c.fill();
   }
 }
 

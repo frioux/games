@@ -1,6 +1,6 @@
 // The Pond's drawings: everything that floats, paddles and lurks, and the water under it.
 import {
-  INK, TAU, blot, cellRandom, dot, eachCell, eye, fillBlot, hash, inked, leg, line, lumpy, nib, oval,
+  INK, TAU, blot, cellRandom, dot, eachCell, fillCells, eye, fillBlot, hash, inked, leg, line, lumpy, nib, oval,
   pick, prowl, shade, shine, sixLegs, wash,
 } from '../paint.js';
 
@@ -1011,16 +1011,13 @@ function caustics(c, box, size) {
 // Pollen, bubbles and seeds caught on the film.
 function specks(c, box, size) {
   for (const [n, colour, big] of [[0, 'rgba(236,228,150,0.55)', 0.025], [1, 'rgba(14,56,60,0.3)', 0.04]]) {
-    c.beginPath();
-    eachCell(box, size, 0, (ix, iy, x, y) => {
+    fillCells(c, box, size, colour, (ix, iy, x, y) => {
       for (let i = 0; i < 3; i++) {
         const k = n * 3 + i;
         const r = size * (big * 0.4 + big * 0.7 * cellRandom(ix, iy, 0, k + 20));
         blot(c, x + cellRandom(ix, iy, 0, k) * size, y + cellRandom(ix, iy, 0, k + 10) * size, r, r * 0.8, k);
       }
     });
-    c.fillStyle = colour;
-    c.fill();
   }
   c.beginPath();
   eachCell(box, size, 0.1, (ix, iy, x, y) => {

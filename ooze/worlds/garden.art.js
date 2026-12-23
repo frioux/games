@@ -1,6 +1,6 @@
 // The Garden's drawings, and the worked example of a pack's art (see index.js for the format).
 import {
-  INK, TAU, blot, cellRandom, dot, eachCell, eye, fillBlot, hash, inked, leg, line, lumpy, nib, pick,
+  INK, TAU, blot, cellRandom, dot, eachCell, fillCells, eye, fillBlot, hash, inked, leg, line, lumpy, nib, pick,
   prowl, shade, shine, sixLegs, wash,
 } from '../paint.js';
 
@@ -667,8 +667,7 @@ const art = {
 
 function grit(c, box, size) {
   for (const [n, colour] of [[0, 'rgba(105,75,42,0.42)'], [1, 'rgba(240,222,184,0.6)'], [2, 'rgba(140,108,66,0.3)']]) {
-    c.beginPath();
-    eachCell(box, size, 0, (ix, iy, x, y) => {
+    fillCells(c, box, size, colour, (ix, iy, x, y) => {
       for (let i = 0; i < 3; i++) {
         const k = n * 3 + i;
         const big = n === 2 ? 0.075 : 0.022;
@@ -676,8 +675,6 @@ function grit(c, box, size) {
         blot(c, x + cellRandom(ix, iy, 0, k) * size, y + cellRandom(ix, iy, 0, k + 10) * size, r, r * 0.75, k);
       }
     });
-    c.fillStyle = colour;
-    c.fill();
   }
 }
 

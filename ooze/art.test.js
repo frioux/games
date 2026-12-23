@@ -2,7 +2,11 @@
 // numbers a real canvas would accept.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { drawGlob, drawKind, drawSlime, pose } from './art.js';
+import { SLIMES, drawGlob, drawKind, drawSlime, pose } from './art.js';
+import { RIVALS } from './kinds.js';
+import { MUTATIONS } from './mutations.js';
+import { MUTATION_ART } from './mutations.art.js';
+import { longOoze } from './runs.js';
 import { KINDS, SIGHT } from './engine.js';
 import { drawGround, layerStrength } from './paint.js';
 import { WORLDS, sizeRange } from './worlds/index.js';
@@ -26,10 +30,23 @@ function canvas() {
   return { c, calls };
 }
 
-test('the slime and its globs draw', () => {
+test('the slime and its globs draw, in every colour and mood', () => {
   const { c } = canvas();
-  drawSlime(c, { r: 10, t: 1, px: 20, vx: 40, ripple: 1, pucker: 1 });
-  drawGlob(c, 2, 4, 3, 1);
+  for (const kind of Object.keys(SLIMES)) {
+    drawSlime(c, { r: 10, t: 1, px: 20, vx: 40, ripple: 1, pucker: 1, stretch: -1, gape: 1, kind });
+    drawSlime(c, { r: 10, t: 1, px: 20, stretch: 1, kind, scowl: true, big: true });
+    drawGlob(c, 2, 4, 3, 1, kind);
+  }
+  for (const kind of Object.keys(RIVALS)) drawKind(c, kind, pose({}, { px: 30 }));
+});
+
+test('every mutation has a picture, and no picture is spare', () => {
+  assert.deepEqual(Object.keys(MUTATION_ART), Object.keys(MUTATIONS));
+  for (const draw of Object.values(MUTATION_ART)) {
+    const { c, calls } = canvas();
+    for (const t of [0, 1.3, 400]) draw(c, t);
+    assert.ok(calls.count);
+  }
 });
 
 for (const world of WORLDS.filter((w) => w.levels.length)) {
@@ -61,6 +78,10 @@ for (const world of WORLDS.filter((w) => w.levels.length)) {
     for (const key of ['base', 'shadow', 'dust']) assert.equal(typeof ground[key], 'string', key);
     assert.equal(ground.mottle.length, 2);
     const ranges = world.levels.map((level) => sizeRange(level, KINDS));
+    // And as far as the Long Ooze passes through.
+    const { chapters, start } = longOoze(0);
+    const here = chapters.findIndex((chapter) => chapter.world === world.id);
+    ranges.push([chapters[here - 1]?.until ?? start, chapters[here].until ?? ranges[0][1]]);
     const from = Math.min(...ranges.map((range) => range[0]));
     const to = Math.max(...ranges.map((range) => range[1]));
     for (let r = from; r <= to; r *= 1.05) {

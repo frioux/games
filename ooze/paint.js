@@ -159,6 +159,23 @@ export function eachCell(box, size, spill, visit) {
   }
 }
 
+// The same, filling whatever paths the visits add in `colour`, a row at a time: one path with thousands
+// of grains in it takes the browser far longer than many small ones.
+export function fillCells(c, box, size, colour, visit) {
+  let row = null;
+  c.fillStyle = colour;
+  c.beginPath();
+  eachCell(box, size, 0, (ix, iy, x, y) => {
+    if (row !== null && iy !== row) {
+      c.fill();
+      c.beginPath();
+    }
+    row = iy;
+    visit(ix, iy, x, y);
+  });
+  c.fill();
+}
+
 // Adds an ellipse to the current path, so that many can be filled at once.
 export function blot(c, x, y, rx, ry, rot = 0) {
   c.moveTo(x + Math.cos(rot) * rx, y + Math.sin(rot) * rx);
@@ -188,11 +205,14 @@ export const layerStrength = (size, s) => smooth(26, 60, size * s) * (1 - smooth
 
 // Draws a world's ground (see worlds/index.js). `box` is the visible part of the world and `s` the
 // screen pixels per world unit. The context is already in world coordinates.
-export function drawGround(c, ground, box, s) {
+// `strength` under 1 lays it thinly over what is there already, to pass from one world to the next.
+export function drawGround(c, ground, box, s, strength = 1) {
+  c.globalAlpha = strength;
   c.fillStyle = ground.base;
   c.fillRect(box.left, box.top, box.right - box.left, box.bottom - box.top);
+  c.globalAlpha = 1;
   ground.layers.forEach(([size, paint], layer) => {
-    const alpha = layerStrength(size, s);
+    const alpha = layerStrength(size, s) * strength;
     if (alpha < 0.02) return;
     c.globalAlpha = alpha;
     mottle(c, box, size * 1.5, layer, ground.mottle);

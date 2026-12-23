@@ -62,40 +62,71 @@
 //     start: 300,              // the player's radius at the start
 //     time: 180,               // seconds; every level ends when this runs out, at the latest
 //     roster: ['pondA', ...],  // every kind that may appear, each once
-//     goal: { ... },           // one of the three below
-//     forbidden: ['pondB'],    // optional: absorbing one fails the level. Or a predicate
+//     goal: { ... },           // one of those below
+//     forbidden: ['pondB'],    // optional: these are spat out, at a price, and after three slips
+//                              // absorbing another fails the level. Or a predicate
 //                              // (kind, id) => boolean over the roster, e.g.
-//                              // (k) => k.type === 'creature'. The view marks them.
+//                              // (k) => k.type === 'creature'. The view marks them. One that is
+//                              // tiny beside the player slips by unharmed.
 //     forbiddenText: '...',    // optional: replaces "Do not absorb: <plurals>." on the intro
+//     rivals: [{ temper: 'greedy', size: 1, appetite: 0.7, name: 'Gob' }],
+//                              // optional: other oozes. temper is greedy (goes for food), skittish
+//                              // (keeps its distance) or bully (goes for the player); size is in
+//                              // starting radii; appetite is the share of a meal it keeps; one
+//                              // with no name is given one. All but temper may be left out.
+//     boss: { kind, r },       // optional: one hunter, which arrives after a few seconds, never
+//                              // loses the scent, and rests between hunts
+//     manners: [5.5, 7],       // optional: seconds a boss hunts for, and rests for
+//     spares: 1,               // optional: how many times the player grows back after being eaten
 //     hunters: [0.03, 0.13],   // optional: share of new things that are hunters, at the start and
 //                              // once the player has grown ten times (this is the default)
 //     lean: 4,                 // optional: how strongly edible food leans small. Higher is slower
 //                              // growth; this is the default
+//     crowd: 1,                // optional: multiplies how many things there are
+//     treats: 1,               // optional: multiplies how often golden treats turn up
+//     mutations: false,        // optional: no mutations on this level
 //   }
 //
-// GOALS. Being eaten, or absorbing something forbidden, fails any level.
+// GOALS. Being eaten with no spare left, or one forbidden thing too many, fails any level. For the first three the
+// clock runs out and the count is taken; the rest end the moment they are met.
 //
 //   { type: 'size', r, gold, apex: 'kindId' }   or   { type: 'size', r, gold, top }
-//     Runs to the end of the clock; passed if the radius is then at least r. Stars: r, gold, and
-//     third absorbing the apex (which ends the level at once in triumph) or, with no apex, reaching
-//     radius top. start < r < gold < top, or gold < 1.15 * the apex's minR (the radius needed to
-//     absorb the smallest one). A few apexes are kept about once the player can absorb one.
-//     Make an apex a hunter or food; it is usually the biggest thing in the roster.
+//     Passed if the radius at the end is at least r. Stars: r, gold, and third absorbing the apex
+//     (which ends the level at once in triumph) or, with no apex, reaching radius top.
+//     start < r < gold < top, or gold < 1.15 * the apex's minR (the radius needed to absorb the
+//     smallest one). A few apexes are kept about once the player can absorb one. Make an apex a
+//     hunter or food; it is usually the biggest thing in the roster.
 //
 //   { type: 'collect', kind: 'kindId', stars: [n1, n2, n3], stock: 24 }
 //     Absorb as many of one kind as possible; n1 < n2 < n3, and n1 is the pass mark. The kind must
 //     be absorbable at or soon after the start (start * 1.25 >= 1.15 * its minR). `stock`
 //     (optional) is how many are kept about.
 //
-//   { type: 'race', r, stars: [s1, s2, s3] }
-//     Ends the moment the radius reaches r. s1 > s2 > s3 are seconds: each one beaten is a star.
-//     `time` >= s1 is the fail line; finishing between the two passes with no star.
+//   { type: 'frenzy', stars: [n1, n2, n3] }    Have that many frenzies.
+//
+//   In the next four, stars are seconds, s1 > s2 > s3: each one beaten is a star. `time` >= s1 is
+//   the fail line; finishing between the two passes with no star.
+//
+//   { type: 'race', r, stars }        Reach radius r. With rivals, reach it before any of them.
+//   { type: 'boss', stars }           Absorb the level's boss.
+//   { type: 'rivals', stars }         Absorb every rival, or outlast the ones that are eaten.
+//   { type: 'tidy', set: { kindId: n, ... }, stars }   Absorb so many of each; enough are kept about.
+//
+//   { type: 'thrift', r, stars: [n1, n2, n3] }
+//     Reach radius r in at most n1 squirts; n1 > n2 > n3. There is no lunging. `time`
+//     may be left out, for no limit.
+//
+// STARS are set from the autopilot, node ooze/pace.js <levelId> 16, and from the casual player in
+// pilot.js, who is as clumsy as someone new. The first star is for the casual player; the third
+// should be missed now and then even by the autopilot.
 //
 // HOW THE SPAWNER WORKS (all in player radii, from the roster only). About 235 things are kept
 // within 43 radii. Of what appears: 18% specks (0.2-0.3), 20% things in the way (0.87-3.2),
 // hunters 3% rising to 13% (1.15-3.2), hazards 4% if the roster has any (0.4-2.2), and the rest
 // food worth having (0.3-0.65, leaning small). A kind appears where its own size range overlaps the
-// band. If the player outgrows the roster, the largest kinds carry on appearing.
+// band. If the player outgrows the roster, the largest kinds carry on appearing. All of that bends
+// to how the player is doing: one who is growing fast finds smaller food and more hunters, one who
+// is stuck the opposite, and now and then a whole patch of food.
 //
 // ---------------------------------------------------------------------------------------------
 // 2. <id>.art.js
@@ -158,6 +189,7 @@
 //   sixLegs(c, o, width, colour, spread, reach)         two walking tripods, driven by o.phase
 //   eye(c, x, y, r, look, white), prowl(o)
 //   cellRandom(ix, iy, layer, n), eachCell(box, size, spill, visit), blot, fillBlot   (ground)
+//   fillCells(c, box, size, colour, visit)   (ground: for the finest layers, with thousands of grains)
 //
 // THE GROUND. `base` fills the screen; `shadow` (rgba) is the colour of things' shadows on it,
 // `dust` the puff kicked up by knocks. `layers` are [cellSize, paint] in drawing order, largest
@@ -193,7 +225,7 @@
 // every radius from the start to the goal's furthest (top, or the apex; three times the start for
 // collect), a meal between 0.3 and 0.87 radii and some kind bigger than the player; every level
 // reachable; a drawing for every kind and none spare; the ground duty above; and that the autopilot
-// (pilot.js), on seeds 1-8, earns at least one star on four or more and three stars on four or fewer.
+// (pilot.js), on seeds 1-8, earns at least one star on four or more and three stars on seven or fewer.
 // The autopilot sees everything for 8 radii and never fumbles, so a person finds it harder than
 // these numbers suggest. Growth snowballs once the player catches up with big food, and runs vary a
 // great deal from seed to seed: set thresholds from pace.js, not by guesswork. To slow a level,
@@ -213,14 +245,17 @@ export const WORLDS = [garden, kitchen, pond, forest, farm, town, coast, sky];
 
 // Every level by its id, and the world each belongs to.
 export const LEVELS = Object.fromEntries(WORLDS.flatMap((world) => world.levels.map((level) => [level.id, level])));
+export const worldById = (id) => WORLDS.find((world) => world.id === id);
 export const worldOf = (levelId) => WORLDS.find((world) => world.levels.some((level) => level.id === levelId));
 
 // The radii a level is played across, from where it starts to the most its goal asks. `kinds` must
 // hold the level's apex, if it has one.
-export function sizeRange({ start, goal }, kinds) {
+export function sizeRange({ start, goal, boss }, kinds) {
   const most =
-    goal.type === 'collect' ? start * 3
-    : goal.type === 'race' ? goal.r
+    goal.type === 'race' || goal.type === 'thrift' ? goal.r
+    : goal.type === 'boss' ? boss.r * 1.15
+    : goal.type === 'tidy' ? Math.max(...Object.keys(goal.set).map((kind) => kinds[kind].minR * 1.3))
+    : goal.type !== 'size' ? start * 3
     : goal.apex ? kinds[goal.apex].minR * 1.15
     : goal.top;
   return [start, most];

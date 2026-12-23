@@ -11,6 +11,7 @@ const built = WORLDS.filter((world) => world.levels.length);
 const ordered = built.flatMap((world) => world.levels);
 const SEEDS = 8;
 const HALF = SEEDS / 2;
+const MOST = SEEDS - 1; // the autopilot sees everything: if even it can slip up, there is something to master
 
 const bannedIn = ({ forbidden, roster }) =>
   typeof forbidden === 'function' ? roster.filter((kind) => forbidden(KINDS[kind], kind)) : forbidden ?? [];
@@ -61,6 +62,10 @@ for (const world of built) {
 
   const known = WORLDS.slice(0, WORLDS.indexOf(world) + 1).flatMap((w) => Object.keys(w.kinds));
 
+  test(`${world.name}: there is a level or more for the newer rules`, () => {
+    assert.ok(world.levels.some(({ goal, rivals }) => rivals || !['size', 'collect', 'race'].includes(goal.type)));
+  });
+
   for (const level of world.levels) {
     test(`${level.id}: the level is consistent`, () => {
       const { goal, roster, start, time } = level;
@@ -83,14 +88,22 @@ for (const world of built) {
       } else {
         assert.equal(goal.stars.length, 3);
         const [a, b, c] = goal.stars;
-        if (goal.type === 'collect') {
+        if (['collect', 'frenzy', 'points'].includes(goal.type)) {
+          if (goal.type !== 'collect') return assert.ok(a > 0 && a < b && b < c, 'counts rise');
           assert.ok(meals(level).includes(goal.kind), 'the target is a meal of the level');
           assert.ok(start * 1.25 >= KINDS[goal.kind].minR * EAT_RATIO, 'the target can be absorbed at, or soon after, the start');
           assert.ok(a > 0 && a < b && b < c, 'counts rise');
         } else {
-          assert.equal(goal.type, 'race');
-          assert.ok(goal.r > start);
-          assert.ok(time >= a && a > b && b > c && c > 0, 'times fall, within the limit');
+          assert.ok(['race', 'boss', 'rivals', 'tidy', 'thrift'].includes(goal.type), goal.type);
+          if (goal.type === 'race' || goal.type === 'thrift') assert.ok(goal.r > start);
+          if (goal.type === 'rivals') assert.ok(level.rivals.length);
+          if (goal.type === 'boss') {
+            const { minR, maxR, temper } = KINDS[level.boss.kind];
+            assert.equal(temper, 'hunter');
+            assert.ok(level.boss.r >= minR && level.boss.r <= maxR && level.boss.r > start * EAT_RATIO);
+          }
+          if (goal.type === 'tidy') for (const kind of Object.keys(goal.set)) assert.ok(meals(level).includes(kind), kind);
+          assert.ok((goal.type === 'thrift' || time >= a) && a > b && b > c && c > 0, 'times fall, within the limit');
         }
       }
     });
@@ -109,13 +122,13 @@ for (const world of built) {
       let passed = 0;
       let perfect = 0;
       const seen = [];
-      for (let seed = 1; seed <= SEEDS && !(passed >= HALF && perfect + SEEDS - seed + 1 <= HALF); seed++) {
+      for (let seed = 1; seed <= SEEDS && !(passed >= HALF && perfect + SEEDS - seed + 1 <= MOST); seed++) {
         const { stars, reason } = play(LEVELS[level.id], seed);
         seen.push(`${seed}: ${stars}★ ${reason}`);
         if (stars) passed++;
         if (stars === 3) perfect++;
         assert.ok(passed + SEEDS - seed >= HALF, `too hard: ${seen.join(', ')}`);
-        assert.ok(perfect <= HALF, `too easy: ${seen.join(', ')}`);
+        assert.ok(perfect <= MOST, `too easy: ${seen.join(', ')}`);
       }
     });
   }

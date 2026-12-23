@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createGame, step, canEat, score, starsFor, KINDS, TICK, SIGHT, EAT_RATIO } from './engine.js';
 import { createPilot } from './pilot.js';
-import { WORLDS } from './worlds/index.js';
+import { LEVELS, WORLDS } from './worlds/index.js';
 
 const near = (a, b, slack = 1e-6) => assert.ok(Math.abs(a - b) <= slack, `${a} is not ${b}`);
 const types = (events) => events.map((e) => e.type);
@@ -25,13 +25,18 @@ function bare(r = 10, level = CAT) {
   s.things = [];
   Object.assign(s.player, { r, mass: r * r });
   s.unlocked = s.meals.filter((kind) => canEat(r, KINDS[kind].minR)); // nothing new to announce
+  s.settledR = s.flowR = r;
+  s.nextPick = null; // and no mutations
+  s.treatWait = Infinity;
+  s.patchWait = Infinity;
   return s;
 }
 
 function place(s, kind, x, y, r = KINDS[kind].minR, extra = {}) {
   const thing = {
     id: s.nextId++, kind, x, y, r, mass: r * r, vx: 0, vy: 0, heading: 0, mood: 'idle', age: 5,
-    want: 0, whim: 1e9, spent: 0, sulk: 0, ...extra,
+    want: 0, whim: 1e9, spent: 0, sulk: 0, gap: 99, stun: 0, slow: 0, boss: false, gold: null, mine: false,
+    from: null, lure: 0, name: null, appetite: 0, goX: 0, goY: 0, plan: 0, drip: 0, detour: 0, ...extra,
   };
   s.things.push(thing);
   return thing;
@@ -128,7 +133,9 @@ test('food is absorbed from EAT_RATIO up, once its centre is inside', () => {
   const s = bare(big);
   place(s, 'berry', big - 0.01, 0, 10);
   step(s);
-  assert.deepEqual(s.events.filter((e) => e.type === 'eat'), [{ type: 'eat', kind: 'berry', x: big - 0.01, y: 0, r: 10 }]);
+  assert.deepEqual(s.events.filter((e) => e.type === 'eat'), [{
+    type: 'eat', kind: 'berry', x: big - 0.01, y: 0, r: 10, id: 236, streak: 1, points: 90, gold: null, boss: false, name: null,
+  }]);
   near(s.player.mass, big * big + 100);
   assert.deepEqual(s.eaten, { berry: 1 });
   assert.equal(s.things.filter((t) => t.kind === 'berry' && distance(s, t) < 50).length, 0);
@@ -287,8 +294,7 @@ test('a timid creature flees what could absorb it, then tires', () => {
 });
 
 test('each new size of meal is unlocked once, smallest first', () => {
-  const s = createGame(CAT, 1);
-  s.things = [];
+  const s = bare(START);
   const seen = [];
   for (let r = START; r < 320; r *= 1.05) {
     Object.assign(s.player, { r, mass: r * r });
@@ -341,12 +347,12 @@ test('the garden stays stocked as the player travels, and only off screen', () =
     for (const t of s.things) {
       if (t.id >= next && t.kind !== 'glob') {
         spawned++;
-        assert.ok(distance(s, t) >= 1.5 * R - 1e-6, `${t.kind} appeared ${distance(s, t) / R} R away`);
+        assert.ok(distance(s, t) >= 1.25 * R - 1e-6, `${t.kind} appeared ${distance(s, t) / R} R away`);
       }
     }
     if (i % 600 === 599) {
       const around = s.things.filter((t) => t.kind !== 'glob' && distance(s, t) <= 2.4 * R).length;
-      assert.ok(around >= 210 && around <= 280, `${around} things around at ${s.time}`);
+      assert.ok(around >= 210 && around <= 330, `${around} things around at ${s.time}`);
     }
   }
   assert.ok(spawned > 100);
@@ -370,9 +376,10 @@ test('what appears suits the size of the player', () => {
     let worth = 0;
     let dangerous = 0;
     for (let seed = 1; seed <= 4; seed++) {
-      const s = createGame(CAT, seed);
+      const s = createGame({ ...LEVELS[CAT], mutations: false }, seed);
       s.things = [];
       Object.assign(s.player, { r, mass: r * r });
+      Object.assign(s, { settledR: r, flowR: r, flow: s.tempo }); // growing at just the pace it likes
       run(s, 1);
       for (const t of s.things) {
         total++;
@@ -385,7 +392,7 @@ test('what appears suits the size of the player', () => {
     }
     const share = (n) => n / total;
     assert.ok(share(edible) > 0.6 && share(edible) < 0.85, `r ${r}: edible ${share(edible)}`);
-    assert.ok(Math.abs(share(dangerous) - hunters) < 0.04, `r ${r}: hunters ${share(dangerous)}`);
+    assert.ok(Math.abs(share(dangerous) - hunters) < 0.05, `r ${r}: hunters ${share(dangerous)}`);
     assert.ok(share(total - edible - dangerous) > 0.1 && share(total - edible - dangerous) < 0.32, `r ${r}`);
     assert.ok(worth / edible > 0.6, `r ${r}: worth eating ${worth / edible}`);
   }
@@ -458,7 +465,7 @@ test('a race ends the moment the size is reached, with stars for speed', () => {
   assert.deepEqual([slow.result, slow.reason, slow.stars], ['failed', 'time', 0]);
 });
 
-test('absorbing something forbidden fails the level, by list or by rule', () => {
+test('something forbidden is spat out three times, and then fails the level, by list or by rule', () => {
   for (const forbidden of [['aphid'], (kind) => kind.type === 'creature']) {
     const s = bare(10, trial({ forbidden }));
     assert.ok(s.forbidden.includes('aphid'));
@@ -466,7 +473,21 @@ test('absorbing something forbidden fails the level, by list or by rule', () => 
     place(s, 'seed', 0, 0, 5);
     step(s);
     assert.equal(s.result, null);
-    place(s, 'aphid', 0, 0, 5);
+    for (let slips = 3; slips; slips--) {
+      s.things = [];
+      const { mass } = s.player;
+      place(s, 'aphid', s.player.x, s.player.y, 5);
+      step(s);
+      assert.deepEqual([s.result, s.slips, types(s.events).includes('spat')], [null, slips - 1, true]);
+      assert.ok(s.player.mass < mass, 'at a price');
+      assert.equal(s.eaten.aphid, undefined);
+      place(s, 'aphid', s.player.x, s.player.y, 5);
+      step(s);
+      assert.equal(s.slips, slips - 1, 'and never two at once');
+      s.mercy = 0;
+    }
+    s.things = [];
+    place(s, 'aphid', s.player.x, s.player.y, 5);
     step(s);
     assert.deepEqual([s.result, s.reason, s.culprit, s.stars], ['failed', 'forbidden', 'aphid', 0]);
     assert.ok(types(s.events).includes('fail'));

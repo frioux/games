@@ -19,3 +19,12 @@ export const placid = (minR, maxR, label, plural) => creature('placid', minR, ma
 
 // Never moves and is never absorbed: knocking into it costs the player some of itself.
 export const hazard = (minR, maxR, label, plural) => ({ type: 'hazard', temper: null, minR, maxR, label, plural });
+
+// The other slime moulds belong to no world. They live by the player's rules (see engine.js), each
+// by its own temper.
+const rival = (temper, label, plural) => ({ type: 'rival', temper, minR: 0, maxR: Infinity, label, plural });
+export const RIVALS = {
+  rivalGreedy: rival('greedy', 'greedy ooze', 'greedy oozes'),
+  rivalSkittish: rival('skittish', 'skittish ooze', 'skittish oozes'),
+  rivalBully: rival('bully', 'bully ooze', 'bully oozes'),
+};

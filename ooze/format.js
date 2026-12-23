@@ -4,7 +4,7 @@ const tenth = (n, unit) => (Math.floor(n / unit) / 10).toFixed(1);
 
 // Diameter in millimetres is the radius in world units.
 export function length(r) {
-  if (r < 10) return `${Math.floor(r)} mm`;
+  if (r < 10) return `${Math.floor(r * 10 + 1e-6) / 10} mm`;
   if (r < 1000) return `${r < 100 ? Math.floor(r) / 10 : Math.floor(r / 10)} cm`;
   if (r < 1e5) return `${tenth(r, 100)} m`;
   if (r < 1e6) return `${Math.floor(r / 1000)} m`;

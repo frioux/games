@@ -1,8 +1,11 @@
 // Small wet synthesised sounds. The AudioContext is created on the first user gesture.
 //
 // audio = createAudio(isMuted)
-//   audio.play(name, size)   'spit', 'eat', 'bump', 'unlock', 'gulp', 'hurt', 'die', 'win', 'fail' or 'beat';
-//                            `size` is the meal's radius as a share of the player's, for 'eat'
+//   audio.play(name, size, streak)   the names are the keys of `sounds` below. `size` is the meal's
+//                            radius as a share of the player's and `streak` the meals in a row, for
+//                            'eat'; for 'star' and 'pick' `size` is which of the three
+
+const SCALE = [0, 2, 4, 7, 9]; // semitones
 
 export function createAudio(isMuted) {
   let ctx = null;
@@ -110,8 +113,15 @@ export function createAudio(isMuted) {
       tone(210 * vary, { length: 0.05, volume: 0.018, slide: 0.6 });
     },
     // A gloopy rising pop, deeper for a bigger mouthful.
-    eat: (size = 0.3) => {
+    // A streak climbs a scale on top of it, a step a meal.
+    eat: (size = 0.3, streak = 1) => {
       const pitch = 430 / (0.6 + size * 1.9);
+      if (streak > 1) {
+        const step = Math.min(streak - 2, 14);
+        const note = 523.25 * 2 ** ((SCALE[step % 5] + 12 * Math.floor(step / 5)) / 12);
+        tone(note, { at: 0.02, length: 0.13, type: 'triangle', volume: 0.05 });
+      }
+      if (size > 0.7) tone(70, { length: 0.3, slide: 0.6, volume: 0.2 });
       tone(pitch, { length: 0.11 + size * 0.1, slide: 2.3, volume: 0.1 + size * 0.06 });
       noise({ length: 0.07 + size * 0.08, volume: 0.06, freq: pitch * 2.5, slide: 1.8, q: 5 });
     },
@@ -138,6 +148,53 @@ export function createAudio(isMuted) {
       [523.25, 659.25, 784, 1046.5].forEach((f, i) => tone(f, { at: i * 0.11, length: 0.34, type: 'triangle', volume: 0.09 }));
       [523.25, 659.25, 784].forEach((f) => tone(f, { at: 0.48, length: 0.9, volume: 0.06 }));
     },
+    lunge: () => {
+      noise({ length: 0.24, volume: 0.2, freq: 500, slide: 4, q: 1.5 });
+      tone(150, { length: 0.2, slide: 2.6, volume: 0.13 });
+    },
+    // Nothing to lunge with yet.
+    dud: () => tone(130, { length: 0.09, type: 'triangle', slide: 0.8, volume: 0.06 }),
+    ready: () => tone(880, { length: 0.07, slide: 1.2, volume: 0.025 }),
+    tear: () => {
+      noise({ length: 0.22, volume: 0.24, freq: 900, slide: 0.3, q: 2 });
+      tone(180, { length: 0.18, type: 'sawtooth', slide: 0.5, volume: 0.08 });
+    },
+    shell: () => {
+      tone(190, { length: 0.35, type: 'triangle', slide: 0.6, volume: 0.24 });
+      tone(1318.5, { at: 0.03, length: 0.3, volume: 0.05 });
+      noise({ length: 0.12, volume: 0.16, freq: 1200, slide: 0.4 });
+    },
+    burst: () => noise({ length: 0.5, volume: 0.13, freq: 3200, slide: 0.35, q: 0.8 }),
+    frenzy: () => {
+      [0, 4, 7, 12, 16, 19].forEach((n, i) => tone(392 * 2 ** (n / 12), { at: i * 0.05, length: 0.22, type: 'triangle', volume: 0.08 }));
+      noise({ length: 0.5, volume: 0.08, freq: 600, slide: 6 });
+    },
+    calm: () => tone(392, { length: 0.35, type: 'triangle', slide: 0.6, volume: 0.05 }),
+    treat: () => [1046.5, 1318.5, 1568, 2093].forEach((f, i) => tone(f, { at: i * 0.06, length: 0.35, volume: 0.06 })),
+    steal: () => [740, 622.3].forEach((f, i) => tone(f, { at: i * 0.12, length: 0.18, type: 'triangle', volume: 0.07 })),
+    offer: () => [523.25, 698.5, 880].forEach((f, i) => tone(f, { at: i * 0.07, length: 0.4, type: 'triangle', volume: 0.06 })),
+    pick: () => {
+      tone(330, { length: 0.4, slide: 3, volume: 0.1 });
+      noise({ length: 0.3, volume: 0.05, freq: 700, slide: 4, q: 4 });
+      tone(1318.5, { at: 0.2, length: 0.4, type: 'triangle', volume: 0.06 });
+    },
+    // The tables turn on something that used to hunt you.
+    turn: () => {
+      tone(98, { length: 0.6, type: 'sawtooth', slide: 1.5, volume: 0.09 });
+      [392, 523.25, 784].forEach((f, i) => tone(f, { at: 0.06 + i * 0.09, length: 0.5 - i * 0.05, type: 'triangle', volume: 0.1 }));
+    },
+    boss: () => {
+      [98, 92.5, 65.4].forEach((f, i) => tone(f, { at: i * 0.22, length: 0.5, type: 'sawtooth', slide: 0.9, volume: 0.12 }));
+      noise({ length: 0.8, volume: 0.07, freq: 200, slide: 0.5 });
+    },
+    close: () => [659.25, 987.8].forEach((f, i) => tone(f, { at: i * 0.06, length: 0.2, type: 'triangle', volume: 0.07 })),
+    rival: () => {
+      tone(130, { length: 0.4, slide: 0.5, volume: 0.2 });
+      [523.25, 659.25, 1046.5].forEach((f, i) => tone(f, { at: 0.1 + i * 0.08, length: 0.3, type: 'triangle', volume: 0.08 }));
+    },
+    world: () => [261.6, 329.6, 392, 523.25, 659.25].forEach((f, i) => tone(f, { at: i * 0.12, length: 0.8, volume: 0.07 })),
+    regrow: () => [196, 233.1, 293.7].forEach((f, i) => tone(f, { at: 0.35 + i * 0.12, length: 0.4, type: 'triangle', volume: 0.09 })),
+    star: (n = 0) => tone(659.25 * 2 ** (n * 4 / 12), { length: 0.35, type: 'triangle', volume: 0.09 }),
     // One double thump of a worried heart; the caller repeats it for as long as the chase lasts.
     beat: () => {
       tone(78, { length: 0.11, slide: 0.7, volume: 0.13 });
@@ -146,8 +203,8 @@ export function createAudio(isMuted) {
   };
 
   return {
-    play(name, size) {
-      if (!isMuted() && ctx?.state === 'running') sounds[name](size);
+    play(name, size, streak) {
+      if (!isMuted() && ctx?.state === 'running') sounds[name](size, streak);
     },
   };
 }
