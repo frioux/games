@@ -1,16 +1,23 @@
 // Everything persisted lives under one localStorage key. Missing, blocked or corrupt storage is ignored.
-const KEY = 'ooze.v1';
+const KEY = 'ooze.v2';
 
-const data = { muted: false, size: 0, time: null, played: false };
+const data = { muted: false, played: false, levels: {}, seen: {} };
 
 const positive = (n) => Number.isFinite(n) && n > 0;
+const entries = (value) => (value && typeof value === 'object' ? Object.entries(value) : []);
 
 try {
   const saved = JSON.parse(localStorage.getItem(KEY));
   data.muted = saved?.muted === true;
-  data.size = positive(saved?.size) ? saved.size : 0;
-  data.time = positive(saved?.time) ? saved.time : null;
   data.played = saved?.played === true;
+  for (const [id, level] of entries(saved?.levels)) {
+    data.levels[id] = {
+      stars: [1, 2, 3].includes(level?.stars) ? level.stars : 0,
+      best: positive(level?.best) ? level.best : null,
+      passed: level?.passed === true,
+    };
+  }
+  for (const [kind, count] of entries(saved?.seen)) if (positive(count)) data.seen[kind] = count;
 } catch {
   // Unreadable storage: start fresh.
 }
@@ -29,23 +36,36 @@ export function toggleMuted() {
   save();
 }
 
-export const bestSize = () => data.size;
-export const bestTime = () => data.time;
-
-/** Records a finished run and says which records it beat. Only a win can set a time. */
-export function recordRun({ biggest, won, time }) {
-  const beaten = {
-    size: biggest > data.size,
-    time: won === true && (data.time === null || time < data.time),
-  };
-  if (beaten.size) data.size = biggest;
-  if (beaten.time) data.time = time;
-  if (beaten.size || beaten.time) save();
-  return beaten;
-}
-
 export const hasPlayed = () => data.played;
 export function markPlayed() {
   data.played = true;
+  save();
+}
+
+/** { stars, best, passed } for a level; `best` is null until there is one. */
+export const record = (id) => data.levels[id] ?? { stars: 0, best: null, passed: false };
+
+/** Records a finished run and says whether it set a new best. Only a passed run can set one. */
+export function recordRun(id, { passed, stars, score, lowerIsBetter }) {
+  const old = record(id);
+  const counts = passed && positive(score);
+  const better = counts && (old.best === null || (lowerIsBetter ? score < old.best : score > old.best));
+  data.levels[id] = {
+    stars: Math.max(old.stars, stars),
+    best: better ? score : old.best,
+    passed: old.passed || passed,
+  };
+  save();
+  return better && old.best !== null;
+}
+
+export const absorbed = (kind) => data.seen[kind] ?? 0;
+
+/** Adds to the lifetime counts of the field guide: { kind: how many }. */
+export function addAbsorbed(counts) {
+  const fresh = Object.entries(counts).filter(([, count]) => positive(count));
+  // Nothing new is nothing to write, or leaving the page would overwrite what another tab saved.
+  if (!fresh.length) return;
+  for (const [kind, count] of fresh) data.seen[kind] = absorbed(kind) + count;
   save();
 }

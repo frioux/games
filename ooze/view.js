@@ -1,274 +1,83 @@
-// The garden on the canvas: the ground, everything on it, the camera and the small bursts of juice.
+// A world on the canvas: the ground, everything on it, the camera and the small bursts of juice.
 import { KINDS, SIGHT, canEat } from './engine.js';
-import { COLOUR, INK, SHAPE, drawGlob, drawKind, drawSlime, hash, nib, pose } from './art.js';
+import { drawGlob, drawKind, drawSlime, kindArt, pose } from './art.js';
+import { INK, TAU, clamp, drawGround, hash, nib } from './paint.js';
+import { worldOf } from './worlds/index.js';
+import { THEMES } from './worlds/art.js';
 
-const TAU = Math.PI * 2;
 const GLOB_LIFE = 20; // seconds before the engine lets a glob soak away
 const SWALLOW = 0.16;
+const HUD_ROOM = 150; // screen pixels at the top that the arrows keep clear of
+const NO = '#5b2a86'; // the colour of "do not"
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const smooth = (a, b, v) => {
-  const x = clamp((v - a) / (b - a), 0, 1);
-  return x * x * (3 - 2 * x);
-};
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 export const isDanger = (thing, playerR) => KINDS[thing.kind].temper === 'hunter' && canEat(thing.r, playerR);
-
-// ---------------------------------------------------------------- ground
-// Detail at five scales, each fading in and out with the zoom. It stays flat, pale and without
-// ink or cast shadows, so that none of it looks like something to eat.
-
-const SOIL = '#bd9e72';
-
-function cellRandom(ix, iy, layer, n) {
-  let h = Math.imul(ix | 0, 374761393) ^ Math.imul(iy | 0, 668265263) ^ Math.imul(layer * 31 + n, 1442695041);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-function eachCell(box, size, spill, visit) {
-  const x1 = Math.floor((box.right + spill * size) / size);
-  const y1 = Math.floor((box.bottom + spill * size) / size);
-  for (let iy = Math.floor((box.top - spill * size) / size); iy <= y1; iy++) {
-    for (let ix = Math.floor((box.left - spill * size) / size); ix <= x1; ix++) visit(ix, iy, ix * size, iy * size);
-  }
-}
-
-function blot(c, x, y, rx, ry, rot = 0) {
-  c.moveTo(x + Math.cos(rot) * rx, y + Math.sin(rot) * rx);
-  c.ellipse(x, y, rx, ry, rot, 0, TAU);
-}
-
-function fillBlot(c, x, y, rx, ry, rot, colour) {
-  c.beginPath();
-  c.ellipse(x, y, rx, ry, rot, 0, TAU);
-  c.fillStyle = colour;
-  c.fill();
-}
-
-function grit(c, box, size) {
-  for (const [n, colour] of [[0, 'rgba(105,75,42,0.42)'], [1, 'rgba(240,222,184,0.6)'], [2, 'rgba(140,108,66,0.3)']]) {
-    c.beginPath();
-    eachCell(box, size, 0, (ix, iy, x, y) => {
-      for (let i = 0; i < 3; i++) {
-        const k = n * 3 + i;
-        const big = n === 2 ? 0.075 : 0.022;
-        const r = size * (big * 0.5 + big * cellRandom(ix, iy, 0, k + 20));
-        blot(c, x + cellRandom(ix, iy, 0, k) * size, y + cellRandom(ix, iy, 0, k + 10) * size, r, r * 0.75, k);
-      }
-    });
-    c.fillStyle = colour;
-    c.fill();
-  }
-}
-
-function pebbles(c, box, size) {
-  eachCell(box, size, 0.3, (ix, iy, x, y) => {
-    const rand = (n) => cellRandom(ix, iy, 1, n);
-    for (let i = 0; i < 2; i++) {
-      if (rand(i) > 0.55) continue;
-      const px = x + rand(i + 2) * size, py = y + rand(i + 4) * size;
-      const r = size * (0.04 + rand(i + 6) * 0.09);
-      const rot = rand(i + 8) * 3;
-      fillBlot(c, px + r * 0.14, py + r * 0.2, r, r * 0.72, rot, 'rgba(100,72,44,0.2)');
-      fillBlot(c, px, py, r, r * 0.72, rot, rand(i + 10) > 0.5 ? '#bcae93' : '#ab9678');
-      fillBlot(c, px - r * 0.22, py - r * 0.24, r * 0.46, r * 0.26, rot, 'rgba(232,220,192,0.55)');
-    }
-    // A splinter of bark.
-    if (rand(12) < 0.25) {
-      fillBlot(c, x + rand(13) * size, y + rand(14) * size, size * 0.13, size * 0.028, rand(15) * TAU, 'rgba(122,82,48,0.45)');
-    }
-  });
-}
-
-function moss(c, box, size) {
-  eachCell(box, size, 0.4, (ix, iy, x, y) => {
-    const rand = (n) => cellRandom(ix, iy, 2, n);
-    const px = x + rand(1) * size, py = y + rand(2) * size;
-    if (rand(0) < 0.4) {
-      const tone = rand(3) > 0.5 ? '128,138,66' : '112,130,72';
-      for (const [spread, alpha, grow] of [[0.2, 0.3, 1], [0.15, 0.34, 0.55]]) {
-        c.beginPath();
-        for (let i = 0; i < 10; i++) {
-          const a = rand(i + 4) * TAU, d = Math.sqrt(rand(i + 14)) * size * spread;
-          const r = size * (0.035 + rand(i + 24) * 0.055) * grow;
-          blot(c, px + Math.cos(a) * d, py + Math.sin(a) * d, r, r);
-        }
-        c.fillStyle = `rgba(${tone},${alpha})`;
-        c.fill();
-      }
-      c.beginPath();
-      for (let i = 0; i < 12; i++) {
-        const a = rand(i + 40) * TAU, d = Math.sqrt(rand(i + 52)) * size * 0.2;
-        blot(c, px + Math.cos(a) * d, py + Math.sin(a) * d, size * 0.009, size * 0.009);
-      }
-      c.fillStyle = 'rgba(196,196,108,0.55)';
-      c.fill();
-    } else if (rand(3) < 0.5) {
-      // A dry twig.
-      const a = rand(5) * TAU, l = size * 0.3;
-      c.beginPath();
-      c.moveTo(px, py);
-      c.quadraticCurveTo(px + Math.cos(a + 0.3) * l * 0.6, py + Math.sin(a + 0.3) * l * 0.6, px + Math.cos(a) * l, py + Math.sin(a) * l);
-      c.moveTo(px + Math.cos(a + 0.2) * l * 0.5, py + Math.sin(a + 0.2) * l * 0.5);
-      c.lineTo(px + Math.cos(a + 0.9) * l * 0.75, py + Math.sin(a + 0.9) * l * 0.75);
-      c.strokeStyle = 'rgba(112,82,54,0.4)';
-      c.lineWidth = size * 0.016;
-      c.lineCap = 'round';
-      c.stroke();
-    }
-  });
-}
-
-function litter(c, box, size) {
-  eachCell(box, size, 0.45, (ix, iy, x, y) => {
-    const rand = (n) => cellRandom(ix, iy, 3, n);
-    const px = x + rand(1) * size, py = y + rand(2) * size;
-    if (rand(0) < 0.45) {
-      // A fallen leaf, long faded.
-      const l = size * (0.18 + rand(3) * 0.14);
-      c.save();
-      c.translate(px, py);
-      c.rotate(rand(4) * TAU);
-      c.beginPath();
-      c.moveTo(-l, 0);
-      c.bezierCurveTo(-l * 0.5, -l * 0.7, l * 0.4, -l * 0.55, l, 0);
-      c.bezierCurveTo(l * 0.4, l * 0.55, -l * 0.5, l * 0.7, -l, 0);
-      c.fillStyle = ['rgba(176,120,62,0.34)', 'rgba(186,148,70,0.36)', 'rgba(132,138,76,0.33)'][Math.floor(rand(5) * 3)];
-      c.fill();
-      c.beginPath();
-      c.moveTo(-l * 1.2, 0);
-      c.lineTo(l * 0.9, 0);
-      for (let i = -1; i <= 1; i++) {
-        for (const side of [-1, 1]) {
-          c.moveTo(i * l * 0.34, 0);
-          c.lineTo(i * l * 0.34 + l * 0.24, side * l * 0.3);
-        }
-      }
-      c.strokeStyle = 'rgba(112,78,40,0.3)';
-      c.lineWidth = l * 0.035;
-      c.stroke();
-      c.restore();
-    } else if (rand(0) < 0.8) {
-      // A tuft of grass seen from above.
-      for (const [colour, turn, reach] of [['rgba(106,122,54,0.5)', 0, 1], ['rgba(148,158,80,0.55)', 0.4, 0.66]]) {
-        c.beginPath();
-        for (let i = 0; i < 8; i++) {
-          const a = (i / 8) * TAU + rand(i + 6) * 0.7 + turn;
-          const l = size * (0.09 + rand(i + 16) * 0.1) * reach;
-          const w = size * 0.012;
-          c.moveTo(px - Math.sin(a) * w, py + Math.cos(a) * w);
-          c.quadraticCurveTo(px + Math.cos(a) * l * 0.6, py + Math.sin(a) * l * 0.6, px + Math.cos(a + 0.35) * l, py + Math.sin(a + 0.35) * l);
-          c.quadraticCurveTo(px + Math.cos(a) * l * 0.4, py + Math.sin(a) * l * 0.4, px + Math.sin(a) * w, py - Math.cos(a) * w);
-        }
-        c.fillStyle = colour;
-        c.fill();
-      }
-    }
-  });
-}
-
-function paving(c, box, size) {
-  eachCell(box, size, 0.3, (ix, iy, x, y) => {
-    const rand = (n) => cellRandom(ix, iy, 4, n);
-    const px = x + size * (0.3 + rand(1) * 0.4), py = y + size * (0.3 + rand(2) * 0.4);
-    if (rand(0) < 0.42) {
-      // A flagstone sunk into the soil.
-      const trace = (grow) => {
-        c.beginPath();
-        for (let i = 0; i < 7; i++) {
-          const a = (i / 7) * TAU + rand(3) * 2;
-          const r = size * (0.24 + rand(i + 4) * 0.13) * grow;
-          c.lineTo(px + Math.cos(a) * r, py + Math.sin(a) * r);
-        }
-        c.closePath();
-      };
-      c.lineJoin = 'round';
-      trace(1.04);
-      c.fillStyle = 'rgba(112,92,60,0.25)';
-      c.fill();
-      trace(0.97);
-      c.fillStyle = rand(12) > 0.5 ? 'rgba(208,196,166,0.62)' : 'rgba(188,182,160,0.58)';
-      c.fill();
-      c.beginPath();
-      for (let i = 0; i < 26; i++) {
-        const a = rand(i + 20) * TAU, d = Math.sqrt(rand(i + 50)) * size * 0.2;
-        const r = size * (0.004 + rand(i + 80) * 0.01);
-        blot(c, px + Math.cos(a) * d, py + Math.sin(a) * d, r, r);
-      }
-      c.fillStyle = 'rgba(122,110,84,0.3)';
-      c.fill();
-    } else if (rand(0) < 0.62) {
-      // The end of a bed: a short run of old bricks.
-      c.save();
-      c.translate(px, py);
-      c.rotate((rand(3) > 0.5 ? 0 : Math.PI / 2) + (rand(4) - 0.5) * 0.3);
-      for (let i = -3; i < 3; i++) {
-        c.fillStyle = rand(i + 9) > 0.5 ? 'rgba(178,104,72,0.38)' : 'rgba(160,96,70,0.34)';
-        c.fillRect(i * size * 0.13, -size * 0.045 + (rand(i + 20) - 0.5) * size * 0.012, size * 0.12, size * 0.09);
-      }
-      c.restore();
-    }
-    // Shade thrown by leaves overhead.
-    if (rand(16) < 0.5) {
-      const sx = x + rand(17) * size, sy = y + rand(18) * size;
-      c.beginPath();
-      for (let i = 0; i < 9; i++) {
-        const a = rand(i + 100) * TAU, d = rand(i + 110) * size * 0.3;
-        blot(c, sx + Math.cos(a) * d, sy + Math.sin(a) * d, size * (0.07 + rand(i + 120) * 0.08), size * 0.04, a);
-      }
-      c.fillStyle = 'rgba(80,92,48,0.13)';
-      c.fill();
-    }
-  });
-}
-
-// Soft washes of darker and lighter soil, at the same doubling scales.
-function mottle(c, box, size, layer) {
-  eachCell(box, size, 0.5, (ix, iy, x, y) => {
-    const rand = (n) => cellRandom(ix, iy, 10 + layer, n);
-    if (rand(0) > 0.6) return;
-    const r = size * (0.25 + rand(3) * 0.25);
-    const colour = rand(4) > 0.5 ? 'rgba(230,208,162,0.14)' : 'rgba(132,100,58,0.11)';
-    for (const k of [1, 0.66]) fillBlot(c, x + rand(1) * size, y + rand(2) * size, r * k, r * k * 0.72, rand(5) * 3, colour);
-  });
-}
-
-const LAYERS = [[6144, paving], [1536, litter], [384, moss], [96, pebbles], [24, grit]];
-
-// `box` is the visible part of the world and `s` the screen pixels per world unit. The context is
-// already in world coordinates.
-export function drawGround(c, box, s) {
-  c.fillStyle = SOIL;
-  c.fillRect(box.left, box.top, box.right - box.left, box.bottom - box.top);
-  for (let layer = 0; layer < LAYERS.length; layer++) {
-    const [size, paint] = LAYERS[layer];
-    const px = size * s;
-    const alpha = smooth(26, 60, px) * (1 - smooth(700, 1300, px));
-    if (alpha < 0.02) continue;
-    c.globalAlpha = alpha;
-    mottle(c, box, size * 1.5, layer);
-    paint(c, box, size);
-    c.globalAlpha = 1;
-  }
-}
 
 // ---------------------------------------------------------------- things
 
 const posed = {};
 
 function halo(c, t, grow, extra) {
-  const [cx, rx, ry] = SHAPE[t.kind];
+  const [cx, rx, ry] = kindArt(t.kind).shape;
   c.beginPath();
   c.ellipse(t.x + Math.cos(t.heading) * cx * t.r, t.y + Math.sin(t.heading) * cx * t.r, rx * t.r * grow + extra, ry * t.r * grow + extra, t.heading, 0, TAU);
 }
 
+// A jagged amber collar: touching this will hurt.
+function thorns(c, t, unit, time) {
+  const inner = t.r * 1.18 + 2 * unit;
+  const outer = t.r * 1.4 + 6 * unit + Math.sin(time * 3 + t.id) * unit;
+  c.beginPath();
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * TAU;
+    const r = i % 2 ? inner : outer;
+    c.lineTo(t.x + Math.cos(a) * r, t.y + Math.sin(a) * r);
+  }
+  c.closePath();
+  c.fillStyle = 'rgba(255,150,20,0.55)';
+  c.fill();
+  c.lineJoin = 'miter';
+  c.lineWidth = 1.6 * unit;
+  c.strokeStyle = '#2a1608';
+  c.stroke();
+}
+
+// A dashed violet ring and a struck-through badge: absorbing this ends the level.
+function noEntry(c, t, unit) {
+  const r = t.r * 1.24 + 3 * unit;
+  c.beginPath();
+  c.arc(t.x, t.y, r, 0, TAU);
+  c.lineWidth = 5 * unit;
+  c.strokeStyle = '#fff6ff';
+  c.stroke();
+  c.setLineDash([6 * unit, 4 * unit]);
+  c.lineWidth = 3 * unit;
+  c.strokeStyle = NO;
+  c.stroke();
+  c.setLineDash([]);
+}
+
+function noEntryBadge(c, t, unit) {
+  const size = clamp((t.r / unit) * 0.45, 6.5, 13) * unit;
+  const x = t.x + t.r * 0.85;
+  const y = t.y - t.r * 0.85;
+  c.beginPath();
+  c.arc(x, y, size, 0, TAU);
+  c.fillStyle = '#fff';
+  c.fill();
+  c.moveTo(x - size * 0.66, y - size * 0.66);
+  c.lineTo(x + size * 0.66, y + size * 0.66);
+  c.lineWidth = size * 0.34;
+  c.strokeStyle = NO;
+  c.stroke();
+}
+
 // Draws one thing in world coordinates, with its shadow and the marks that say what it is to the
-// player. `o` = { s, time, phase, edible, danger, look }.
-export function drawThing(c, t, { s, time, phase = 0, edible = false, danger = false, look = 0 }) {
+// player. `o` = { s, time, phase, edible, danger, forbidden, target, look, shadow }.
+export function drawThing(c, t, { s, time, phase = 0, edible = false, danger = false, forbidden = false, target = false, look = 0, shadow = 'rgba(78,50,22,0.27)' }) {
   const px = t.r * s;
   const unit = 1 / s; // one screen pixel
   if (t.kind === 'glob') {
@@ -302,6 +111,21 @@ export function drawThing(c, t, { s, time, phase = 0, edible = false, danger = f
     c.stroke();
   }
 
+  if (forbidden) noEntry(c, t, unit);
+  if (t.kind !== 'glob' && KINDS[t.kind].type === 'hazard') thorns(c, t, unit, time);
+
+  // What the level is about.
+  if (target) {
+    c.beginPath();
+    c.arc(t.x, t.y, t.r * 1.4 + (4 + Math.sin(time * 5 + t.id) * 1.5) * unit, 0, TAU);
+    c.lineWidth = 4 * unit;
+    c.strokeStyle = 'rgba(58,39,24,0.55)';
+    c.stroke();
+    c.lineWidth = 2.2 * unit;
+    c.strokeStyle = '#ffe25a';
+    c.stroke();
+  }
+
   if (edible) {
     halo(c, t, 1.2, 3 * unit);
     c.fillStyle = 'rgba(255,236,96,0.32)';
@@ -312,29 +136,31 @@ export function drawThing(c, t, { s, time, phase = 0, edible = false, danger = f
   }
 
   // Edible things are lifted a little further off the ground.
-  const drop = t.r * (edible ? 0.28 : 0.2);
+  const { colour, lift = 1 } = kindArt(t.kind);
+  const drop = t.r * (edible ? 0.28 : 0.2) * lift;
   c.save();
   c.translate(drop * 0.7, drop);
   halo(c, t, 0.95, 0);
   c.restore();
-  c.fillStyle = 'rgba(78,50,22,0.27)';
+  c.fillStyle = shadow;
   c.fill();
 
   if (px < 4.5) {
     halo(c, t, 1, unit * 0.5);
-    c.fillStyle = COLOUR[t.kind];
+    c.fillStyle = colour;
     c.fill();
     c.lineWidth = unit;
     c.strokeStyle = INK;
     c.stroke();
-    return;
+  } else {
+    c.save();
+    c.translate(t.x, t.y);
+    c.rotate(t.heading);
+    c.scale(t.r, t.r);
+    drawKind(c, t.kind, pose(posed, { seed: t.id, t: time, phase, mood: t.mood, px, heading: t.heading, look }));
+    c.restore();
   }
-  c.save();
-  c.translate(t.x, t.y);
-  c.rotate(t.heading);
-  c.scale(t.r, t.r);
-  drawKind(c, t.kind, pose(posed, { seed: t.id, t: time, phase, mood: t.mood, px, heading: t.heading, look }));
-  c.restore();
+  if (forbidden) noEntryBadge(c, t, unit);
 }
 
 // ---------------------------------------------------------------- the view
@@ -357,6 +183,7 @@ export function createView(canvas) {
   let dead = false;
   let won = false;
   let frames = 0;
+  let theme = THEMES.garden;
 
   const creatures = new Map(); // id -> what only the drawing needs to remember
   const visible = [];
@@ -414,7 +241,12 @@ export function createView(canvas) {
       emit('ring', e.x, e.y, 0, 0, 0.35, Math.max(e.r, unit * 0.4), 'rgb(255,240,120)');
     } else if (e.type === 'bump') {
       if (!calm.matches) shake = 6;
-      spray('dust', e.x, e.y, 6, unit * 2, 0.5, unit * 0.16, '#d9c196');
+      spray('dust', e.x, e.y, 6, unit * 2, 0.5, unit * 0.16, theme.ground.dust);
+    } else if (e.type === 'hurt') {
+      if (!calm.matches) shake = 10;
+      ripple = 1;
+      spray('drop', e.x, e.y, 14, unit * 5, 0.6, unit * 0.14, '#ffd60a');
+      emit('ring', e.x, e.y, 0, 0, 0.4, unit * 0.5, 'rgb(255,120,20)');
     } else if (e.type === 'gulp') {
       spray('drop', e.x, e.y, 3, unit * 2, 0.35, unit * 0.08, '#ffd60a');
     } else if (e.type === 'die') {
@@ -426,7 +258,7 @@ export function createView(canvas) {
       }
       if (!calm.matches) shake = 12;
       spray('drop', p.x, p.y, 34, unit * 6, 0.8, unit * 0.18, '#ffd60a');
-      spray('dust', p.x, p.y, 14, unit * 2.5, 0.9, unit * 0.45, '#e9d9a8');
+      spray('dust', p.x, p.y, 14, unit * 2.5, 0.9, unit * 0.45, theme.ground.dust);
     } else if (e.type === 'win') {
       won = true;
       const petals = ['#f6a0b4', '#fff3dc', '#ffd23a', '#e9604c', '#c9a0e8'];
@@ -445,6 +277,7 @@ export function createView(canvas) {
     shake = ripple = pucker = leadX = leadY = 0;
     killer = null;
     dead = won = false;
+    theme = THEMES[worldOf(state.level)?.id] ?? THEMES.garden;
     camX = state.player.x;
     camY = state.player.y;
     size = state.player.r;
@@ -596,13 +429,13 @@ export function createView(canvas) {
     c.restore();
   }
 
-  // An arrow at the edge of the screen, towards a hunter that cannot yet be seen.
-  function chevron(p, t, time) {
+  // An arrow at the edge of the screen, towards something that cannot yet be seen.
+  function chevron(p, t, time, colour) {
     const fromX = width / 2 + (p.x - camX) * scale;
     const fromY = height / 2 + (p.y - camY) * scale;
     const dx = t.x - p.x, dy = t.y - p.y;
     const tx = dx > 0 ? (width - 30 - fromX) / dx : dx < 0 ? (30 - fromX) / dx : Infinity;
-    const ty = dy > 0 ? (height - 56 - fromY) / dy : dy < 0 ? (120 - fromY) / dy : Infinity;
+    const ty = dy > 0 ? (height - 56 - fromY) / dy : dy < 0 ? (HUD_ROOM - fromY) / dy : Infinity;
     const k = Math.min(tx, ty);
     const pulse = 1 + 0.16 * Math.sin(time * 11);
     c.save();
@@ -619,9 +452,23 @@ export function createView(canvas) {
     c.lineWidth = 5;
     c.strokeStyle = '#fff1da';
     c.stroke();
-    c.fillStyle = '#d41f1a';
+    c.fillStyle = colour;
     c.fill();
     c.restore();
+  }
+
+  // With none of the things being collected in sight, points at the nearest.
+  function lead(state, time) {
+    const p = state.player;
+    let best = null;
+    let near = Infinity;
+    for (const t of state.things) {
+      if (t.kind !== state.goal.kind || !canEat(p.r, t.r)) continue;
+      if (onScreen(t.x, t.y)) return;
+      const d = (t.x - p.x) ** 2 + (t.y - p.y) ** 2;
+      if (d < near) [best, near] = [t, d];
+    }
+    if (best) chevron(p, best, time, '#f0b400');
   }
 
   function draw(state, dt, time) {
@@ -637,7 +484,7 @@ export function createView(canvas) {
     const z = ratio * scale;
     c.setTransform(z, 0, 0, z, ratio * (width / 2 + jx) - camX * z, ratio * (height / 2 + jy) - camY * z);
     const halfW = width / 2 / scale + 8 / scale, halfH = height / 2 / scale + 8 / scale;
-    drawGround(c, { left: camX - halfW, right: camX + halfW, top: camY - halfH, bottom: camY + halfH }, scale);
+    drawGround(c, theme.ground, { left: camX - halfW, right: camX + halfW, top: camY - halfH, bottom: camY + halfH }, scale);
     slimeTrail(p, time, dt);
 
     visible.length = 0;
@@ -651,13 +498,18 @@ export function createView(canvas) {
       if (t.mood === 'flee' && dt > 0 && Math.random() < dt * 5) {
         emit('dust', t.x - Math.cos(t.heading) * t.r, t.y - Math.sin(t.heading) * t.r, -t.vx * 0.15, -t.vy * 0.15, 0.45, t.r * 0.18, '#dcc79e');
       }
+      const forbidden = state.forbidden.includes(t.kind);
+      const edible = !dead && t.kind !== 'glob' && KINDS[t.kind].type !== 'hazard' && !forbidden && canEat(p.r, t.r);
       drawThing(c, t, {
         s: scale,
         time,
         phase: m?.phase,
-        edible: !dead && t.kind !== 'glob' && canEat(p.r, t.r),
+        edible,
         danger: isDanger(t, p.r),
+        forbidden,
+        target: edible && t.kind === state.goal.kind,
         look: Math.atan2(p.y - t.y, p.x - t.x),
+        shadow: theme.ground.shadow,
       });
     };
     // Smaller things lie under the slime and bigger ones over it.
@@ -677,9 +529,11 @@ export function createView(canvas) {
     for (; i < visible.length; i++) paint(visible[i]);
     drawParticles(dt);
 
-    // Screen space: warnings and the plate's soft edge.
+    // Screen space: the world's own air, then warnings.
     c.setTransform(ratio, 0, 0, ratio, 0, 0);
+    theme.ambience?.(c, { width, height, time, still: calm.matches });
     if (!dead && !won) {
+      if (state.goal.type === 'collect') lead(state, time);
       for (const t of visible) {
         const noticed = creatures.get(t.id)?.noticed;
         if (noticed && isDanger(t, p.r)) {
@@ -687,7 +541,7 @@ export function createView(canvas) {
         }
       }
       for (const t of state.things) {
-        if (t.mood === 'hunt' && isDanger(t, p.r) && !onScreen(t.x, t.y, t.r * scale * 0.6)) chevron(p, t, time);
+        if (t.mood === 'hunt' && isDanger(t, p.r) && !onScreen(t.x, t.y, t.r * scale * 0.6)) chevron(p, t, time, '#d41f1a');
       }
     }
 

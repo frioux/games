@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>Ooze</title>
-  <meta name="description" content="Ooze: be a slime mold in a garden. Squirt to move, absorb what is smaller, and grow until you can swallow the cat.">
+  <meta name="description" content="Ooze: be a slime mold. Squirt to move, absorb what is smaller, and grow from the garden to everything else.">
   <meta name="theme-color" content="#bd9e72">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,20 +19,11 @@
 <body>
   <main id="app">
     <canvas id="world" aria-label="Ooze. Hold where you want to go, or use the arrow keys."></canvas>
-    <header class="bar">
-      <a class="round" id="home" href="../" aria-label="All games">←</a>
-      <button class="round" id="mute"></button>
-    </header>
-    <div id="hud">
-      <b id="size">6 mm</b>
-      <span id="time">0:00</span>
-    </div>
-    <div id="toast" role="status"></div>
 
     <section id="title" class="panel">
       <div class="plate">
         <h1>Ooze</h1>
-        <p class="premise">Be a slime mold. Absorb the garden, cat and all.</p>
+        <p class="premise">Be a slime mold. Absorb the garden, then everything else.</p>
       </div>
       <div class="foot">
         <div id="how" class="note" hidden>
@@ -40,43 +31,90 @@
           <p>Moving costs you: you squirt out slime to push off.</p>
           <p>Absorb smaller things. Flee anything ringed in red.</p>
         </div>
-        <p id="title-best" class="best" hidden>Best <b id="title-size"></b><span id="title-time"></span></p>
+        <p id="title-best" class="best" hidden><b id="title-stars"></b></p>
         <p class="hint">tap to begin</p>
       </div>
     </section>
 
-    <section id="over" class="panel result" aria-live="polite">
-      <div class="card">
-        <h2 id="killer"></h2>
-        <p id="over-record" class="record" hidden>✦ New record size ✦</p>
-        <dl>
-          <div><dt>Size</dt><dd id="over-size"></dd></div>
-          <div><dt>Best</dt><dd id="over-best"></dd></div>
-        </dl>
-        <ul class="tally" aria-label="Absorbed"></ul>
+    <section id="contents" class="screen" aria-label="Contents">
+      <div class="page">
+        <h2>Contents</h2>
+        <button class="pill" id="to-guide">Field Guide</button>
+        <div id="worlds"></div>
       </div>
-      <p class="hint">tap to play again</p>
     </section>
 
-    <section id="won" class="panel result" aria-live="polite">
-      <div class="card">
-        <h2>The garden is yours</h2>
-        <p id="won-record" class="record" hidden>✦ New record time ✦</p>
-        <dl>
-          <div><dt>Time</dt><dd id="won-time"></dd></div>
-          <div><dt>Best</dt><dd id="won-best"></dd></div>
-        </dl>
-        <ul class="tally" aria-label="Absorbed"></ul>
+    <section id="guide" class="screen" aria-label="Field Guide">
+      <div class="page">
+        <h2>Field Guide</h2>
+        <p class="pill" id="found"></p>
+        <div id="specimens"></div>
       </div>
-      <p class="hint">tap to play again</p>
+    </section>
+
+    <section id="intro" class="panel">
+      <div class="card">
+        <p class="kicker" id="intro-world"></p>
+        <h2 id="intro-name"></h2>
+        <p class="premise" id="intro-brief"></p>
+        <div id="intro-art"></div>
+        <p id="intro-goal"></p>
+        <ul id="intro-stars"></ul>
+        <div id="intro-forbidden"></div>
+      </div>
+      <p class="hint">tap to begin</p>
+    </section>
+
+    <section id="over" class="panel result" aria-live="polite">
+      <div class="card">
+        <h2 id="verdict"></h2>
+        <p id="reason"></p>
+        <p id="earned" role="img"></p>
+        <p id="record" class="record" hidden>✦ A new best ✦</p>
+        <dl>
+          <div><dt id="score-name"></dt><dd id="score"></dd></div>
+          <div><dt>Best</dt><dd id="best"></dd></div>
+        </dl>
+        <ul class="tally" id="tally" aria-label="Absorbed"></ul>
+      </div>
+      <div class="actions">
+        <button class="pill" id="next-level">Next level</button>
+        <button class="pill" id="again">Again</button>
+        <button class="pill" id="to-contents">Contents</button>
+      </div>
     </section>
 
     <section id="paused" class="panel" aria-live="polite">
       <div class="card">
         <h2>Resting</h2>
       </div>
-      <p class="hint">tap to continue</p>
+      <div class="actions column">
+        <button class="pill primary" id="resume">Resume</button>
+        <button class="pill" id="restart">Restart</button>
+        <button class="pill" id="quit">Quit to contents</button>
+      </div>
     </section>
+
+    <header class="bar">
+      <a class="round" id="home" href="../" aria-label="All games">←</a>
+      <button class="round" id="back" aria-label="Back">←</button>
+      <button class="round" id="pause" aria-label="Pause">❚❚</button>
+      <button class="round" id="mute"></button>
+    </header>
+    <div id="hud">
+      <b id="size"></b>
+      <span id="time"></span>
+      <div class="meter">
+        <div class="track">
+          <div id="fill"></div>
+          <i id="mark-pass"></i>
+          <i id="mark-gold"></i>
+        </div>
+        <span id="meter-end"></span>
+      </div>
+      <span id="next"></span>
+    </div>
+    <div id="toast" role="status"></div>
   </main>
   <noscript>Ooze needs JavaScript.</noscript>
 </body>

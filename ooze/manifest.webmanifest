@@ -1,7 +1,7 @@
 {
   "name": "Ooze",
   "short_name": "Ooze",
-  "description": "Be a slime mold in a garden: absorb what is smaller and grow until you can swallow the cat.",
+  "description": "Be a slime mold: absorb the garden, then everything else.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

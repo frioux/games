@@ -1,16 +1,30 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, step, canEat, KINDS, TICK, SIGHT, EAT_RATIO, START_RADIUS } from './engine.js';
+import { readFileSync } from 'node:fs';
+import { createGame, step, canEat, score, starsFor, KINDS, TICK, SIGHT, EAT_RATIO } from './engine.js';
+import { createPilot } from './pilot.js';
+import { WORLDS } from './worlds/index.js';
 
 const near = (a, b, slack = 1e-6) => assert.ok(Math.abs(a - b) <= slack, `${a} is not ${b}`);
 const types = (events) => events.map((e) => e.type);
 
+const START = 6;
+const CAT = 'garden-cat'; // the level with the whole garden in it
+
+// A level of garden things for trying out the rules.
+const trial = (extra = {}) => ({
+  id: 'trial', name: 'Trial', brief: '', start: START, time: 60,
+  roster: ['spore', 'crumb', 'aphid', 'seed', 'ant', 'berry', 'ladybird', 'thistle'],
+  goal: { type: 'size', r: 12, gold: 20, top: 30 },
+  ...extra,
+});
+
 // A mould of radius `r` at the origin in a bare garden. The garden grows back, but out of sight.
-function bare(r = 10) {
-  const s = createGame(1);
+function bare(r = 10, level = CAT) {
+  const s = createGame(level, 1);
   s.things = [];
   Object.assign(s.player, { r, mass: r * r });
-  s.unlocked = Object.keys(KINDS).filter((kind) => canEat(r, KINDS[kind].minR)); // nothing new to announce
+  s.unlocked = s.meals.filter((kind) => canEat(r, KINDS[kind].minR)); // nothing new to announce
   return s;
 }
 
@@ -35,72 +49,10 @@ function run(s, seconds, input = () => ({})) {
 const distance = (s, t) => Math.hypot(t.x - s.player.x, t.y - s.player.y);
 const globs = (s) => s.things.filter((t) => t.kind === 'glob');
 
-// Heads for the best thing with a clear way to it, one tap at a time, and runs from hunters.
-function decide(s) {
-  const p = s.player;
-  const hunters = [];
-  const solids = [];
-  const foods = [];
-  for (const t of s.things) {
-    if (t.kind === 'glob') continue;
-    const dx = t.x - p.x;
-    const dy = t.y - p.y;
-    const d = Math.hypot(dx, dy);
-    if (KINDS[t.kind].temper === 'hunter' && canEat(t.r, p.r)) {
-      if (d - t.r < 8 * p.r) hunters.push({ t, dx, dy, d });
-    } else if (canEat(p.r, t.r)) {
-      if (t.r < 0.25 * p.r || (t.mood === 'flee' && t.kind !== 'cat' && d > 4 * p.r)) continue;
-      const score = (d + 3 * p.r) / (t.r * t.r + 0.02 * p.mass);
-      foods.push({ t, dx, dy, d, score: t.kind === 'cat' ? score / 100 : score });
-    } else if (d - t.r - p.r < 8 * p.r) solids.push({ t, dx, dy, d });
-  }
-  const chased = hunters.some((h) => h.d - h.t.r < (h.t.mood === 'hunt' ? 6 : 3.5) * p.r);
-  const blocked = (x, y, length) => solids.some((o) => {
-    const along = Math.max(0, Math.min(length, o.dx * x + o.dy * y));
-    return Math.hypot(o.dx - x * along, o.dy - y * along) < o.t.r + 0.8 * p.r;
-  });
-  foods.sort((a, b) => a.score - b.score);
-  const best = foods.find((f) =>
-    !blocked(f.dx / f.d, f.dy / f.d, f.d) &&
-    !hunters.some((h) => Math.hypot(h.t.x - f.t.x, h.t.y - f.t.y) < h.t.r + 3 * p.r));
-  let gx = best ? best.dx / best.d : 1;
-  let gy = best ? best.dy / best.d : 0;
-  const pace = chased ? 5.5 : 2;
-  const risky = hunters.some((h) => (h.dx * gx + h.dy * gy) / h.d > 0.5 && h.d - h.t.r < 5 * p.r);
-  if (chased || !best || risky) {
-    let top = -Infinity;
-    const [wx, wy] = [gx, gy];
-    for (let i = 0; i < 24; i++) {
-      const x = Math.cos((i * Math.PI) / 12);
-      const y = Math.sin((i * Math.PI) / 12);
-      let score = (x * wx + y * wy) * (chased ? 0.3 : 2);
-      for (const h of hunters) {
-        const gap = (Math.hypot(h.dx - x * pace * p.r, h.dy - y * pace * p.r) - h.t.r) / p.r;
-        score -= Math.max(0, 7 - gap) ** 2 / 4;
-      }
-      if (blocked(x, y, 5 * p.r)) score -= 4;
-      if (score > top) [top, gx, gy] = [score, x, y];
-    }
-  }
-  const x = gx * pace * p.r - p.vx;
-  const y = gy * pace * p.r - p.vy;
-  return Math.hypot(x, y) > 0.7 * p.r ? { x, y } : null;
-}
-
-// Decides every eighth of a second and holds that until the next.
-function autopilot() {
-  let tick = 0;
-  let aim = null;
-  return (s) => {
-    if (tick++ % 15 === 0) aim = decide(s);
-    return { aim };
-  };
-}
-
 test('the same seed and inputs give the same run', () => {
   const play = (seed) => {
-    const s = createGame(seed);
-    run(s, 30, autopilot());
+    const s = createGame(CAT, seed);
+    run(s, 30, createPilot());
     return s;
   };
   assert.deepEqual(play(42), play(42));
@@ -108,10 +60,11 @@ test('the same seed and inputs give the same run', () => {
 });
 
 test('a new game starts small, aimed up, with what it can already eat unlocked', () => {
-  const s = createGame(1);
-  assert.deepEqual(s.player, { x: 0, y: 0, vx: 0, vy: 0, mass: 36, r: START_RADIUS, aimX: 0, aimY: -1 });
+  const s = createGame(CAT, 1);
+  assert.deepEqual(s.player, { x: 0, y: 0, vx: 0, vy: 0, mass: 36, r: START, aimX: 0, aimY: -1 });
   assert.deepEqual(s.unlocked, ['spore', 'crumb', 'aphid', 'seed']);
-  assert.deepEqual([s.dead, s.won, s.killer, s.biggest, s.eaten], [false, false, null, START_RADIUS, {}]);
+  assert.deepEqual([s.result, s.reason, s.culprit, s.stars, s.biggest, s.eaten], [null, null, null, 0, START, {}]);
+  assert.deepEqual([s.level, s.timeLeft], [CAT, s.limit]);
 });
 
 test('a squirt costs a little of the mass and pushes along the aim', () => {
@@ -244,7 +197,7 @@ for (const [name, kind, mine, theirs] of [
     step(s);
     near(distance(s, t), s.player.r + t.r, 0.01);
     assert.ok(s.player.vx <= 0, 'no longer moving into it');
-    assert.equal(s.dead, false);
+    assert.equal(s.result, null);
     assert.ok(types(s.events).includes('bump'));
     assert.equal(s.things.includes(t), true);
   });
@@ -265,11 +218,10 @@ test('a bigger hunter eats the player once the middle is inside it, and the run 
   const s = bare(8);
   place(s, 'beetle', 20.1, 0, 20, { age: 0 });
   step(s);
-  assert.equal(s.dead, false, 'overlapping is not yet eating');
+  assert.equal(s.result, null, 'overlapping is not yet eating');
   s.things[0].x = 19;
   step(s);
-  assert.equal(s.dead, true);
-  assert.equal(s.killer, 'beetle');
+  assert.deepEqual([s.result, s.reason, s.culprit, s.stars], ['failed', 'eaten', 'beetle', 0]);
   assert.deepEqual(types(s.events), ['die']);
   const after = structuredClone({ ...s, events: [] });
   step(s, { aim: { x: 1, y: 0 } });
@@ -335,10 +287,10 @@ test('a timid creature flees what could absorb it, then tires', () => {
 });
 
 test('each new size of meal is unlocked once, smallest first', () => {
-  const s = createGame(1);
+  const s = createGame(CAT, 1);
   s.things = [];
   const seen = [];
-  for (let r = START_RADIUS; r < 320; r *= 1.05) {
+  for (let r = START; r < 320; r *= 1.05) {
     Object.assign(s.player, { r, mass: r * r });
     step(s);
     s.things = [];
@@ -347,17 +299,16 @@ test('each new size of meal is unlocked once, smallest first', () => {
     step(s);
     assert.deepEqual(s.events, []);
   }
-  const all = Object.keys(KINDS).filter((k) => k !== 'glob');
-  assert.deepEqual(seen, all.slice(4));
-  assert.deepEqual(s.unlocked, all);
+  assert.deepEqual(seen, s.meals.slice(4));
+  assert.deepEqual(s.unlocked, s.meals);
   assert.ok(s.biggest >= 300);
 });
 
-test('absorbing a cat wins and the run stops', () => {
+test('absorbing the apex wins at once with three stars, and the run stops', () => {
   const s = bare(320);
   place(s, 'cat', 100, 0, 260);
   step(s);
-  assert.equal(s.won, true);
+  assert.deepEqual([s.result, s.reason, s.stars], ['won', 'apex', 3]);
   assert.ok(types(s.events).includes('win'));
   assert.equal(s.eaten.cat, 1);
   const { time } = s;
@@ -367,25 +318,25 @@ test('absorbing a cat wins and the run stops', () => {
 
 test('the garden starts full, with room around the player and no hunter close', () => {
   for (let seed = 1; seed <= 20; seed++) {
-    const s = createGame(seed);
-    const R = SIGHT * START_RADIUS;
+    const s = createGame(CAT, seed);
+    const R = SIGHT * START;
     assert.ok(s.things.length >= 220 && s.things.length <= 260);
     for (const t of s.things) {
       assert.ok(distance(s, t) <= 2.4 * R);
-      assert.ok(distance(s, t) >= 4 * START_RADIUS + t.r - 1e-9);
-      if (KINDS[t.kind].temper === 'hunter' && canEat(t.r, START_RADIUS)) assert.ok(distance(s, t) >= 0.9 * R);
+      assert.ok(distance(s, t) >= 4 * START + t.r - 1e-9);
+      if (KINDS[t.kind].temper === 'hunter' && canEat(t.r, START)) assert.ok(distance(s, t) >= 0.9 * R);
       assert.ok(t.r >= KINDS[t.kind].minR && t.r <= KINDS[t.kind].maxR, `${t.kind} ${t.r}`);
     }
   }
 });
 
 test('the garden stays stocked as the player travels, and only off screen', () => {
-  const s = createGame(3);
+  const s = createGame({ ...trial(), roster: ['spore', 'crumb', 'aphid', 'seed', 'ant', 'berry', 'ladybird', 'beetle', 'mushroom'], time: 600 }, 3);
   let spawned = 0;
   for (let i = 0; i < 120 * 90; i++) {
     const next = s.nextId;
     step(s, { aim: i % 60 ? null : { x: Math.cos(i / 3000), y: Math.sin(i / 3000) } });
-    s.dead = false; // this is about the garden, not about surviving it
+    s.result = null; // this is about the garden, not about surviving it
     const R = SIGHT * s.player.r;
     for (const t of s.things) {
       if (t.id >= next && t.kind !== 'glob') {
@@ -419,7 +370,7 @@ test('what appears suits the size of the player', () => {
     let worth = 0;
     let dangerous = 0;
     for (let seed = 1; seed <= 4; seed++) {
-      const s = createGame(seed);
+      const s = createGame(CAT, seed);
       s.things = [];
       Object.assign(s.player, { r, mass: r * r });
       run(s, 1);
@@ -440,28 +391,148 @@ test('what appears suits the size of the player', () => {
   }
 });
 
-test('once a cat can be absorbed, there are cats about', () => {
+test('once the apex can be absorbed, there are a few about', () => {
   const s = bare(320);
   run(s, 0.1);
   assert.ok(s.things.filter((t) => t.kind === 'cat' && canEat(320, t.r)).length >= 4);
 });
 
-test('an autopilot grows a great deal', () => {
-  const sizes = [1, 2, 3, 9, 10].map((seed) => {
-    const s = createGame(seed);
-    const pilot = autopilot();
-    while (s.time < 240 && !s.dead && !s.won) step(s, pilot(s));
-    assert.ok(s.player.r > START_RADIUS * 0.95, `seed ${seed} shrank to ${s.player.r}`);
-    return Math.round(s.biggest);
-  });
-  assert.ok(sizes.filter((r) => r >= 60).length >= 3, `${sizes}`);
-});
-
 test('a second of a full garden simulates quickly', () => {
-  const s = createGame(5);
+  const s = createGame(CAT, 5);
   run(s, 1); // let the engine warm up
   const start = performance.now();
   run(s, 1, () => ({ aim: { x: 1, y: 0 } }));
   const ms = performance.now() - start;
   assert.ok(ms < 50, `${ms} ms`);
+});
+
+// The mould sits still in an empty garden while the clock runs.
+const wait = (s, seconds) => {
+  const events = [];
+  for (let i = Math.round(seconds / TICK); i > 0; i--) {
+    s.things = [];
+    step(s);
+    events.push(...s.events);
+  }
+  return events;
+};
+
+test('a size level runs to the end of its clock, and passes if big enough then', () => {
+  for (const [r, result, stars] of [[11, 'failed', 0], [12, 'won', 1], [20, 'won', 2], [30, 'won', 3]]) {
+    const s = bare(r, trial());
+    wait(s, 59);
+    assert.equal(s.result, null, 'however big');
+    near(s.timeLeft, 1);
+    const events = wait(s, 1);
+    assert.deepEqual([s.result, s.reason, s.stars, s.timeLeft], [result, 'time', stars, 0]);
+    assert.equal(types(events).at(-1), result === 'won' ? 'win' : 'fail');
+    near(s.time, 60);
+    near(score(s), r);
+  }
+});
+
+test('a collecting level counts one kind until the clock ends', () => {
+  const level = trial({ goal: { type: 'collect', kind: 'berry', stars: [1, 2, 3] } });
+  for (const [meals, result] of [[0, 'failed'], [1, 'won'], [3, 'won'], [4, 'won']]) {
+    const s = bare(30, level);
+    for (let i = 0; i < meals; i++) place(s, 'berry', 0, 0, 10);
+    step(s);
+    assert.equal(s.result, null);
+    wait(s, 60);
+    assert.deepEqual([s.result, s.reason, s.stars, score(s)], [result, 'time', Math.min(3, meals), meals]);
+  }
+});
+
+test('a race ends the moment the size is reached, with stars for speed', () => {
+  const level = trial({ goal: { type: 'race', r: 20, stars: [30, 20, 10] } });
+  for (const [seconds, stars] of [[5, 3], [15, 2], [25, 1], [45, 0]]) {
+    const s = bare(10, level);
+    wait(s, seconds);
+    Object.assign(s.player, { r: 20, mass: 400 });
+    wait(s, TICK);
+    assert.deepEqual([s.result, s.reason, s.stars], ['won', 'goal', stars]);
+    near(score(s), seconds + TICK);
+  }
+  const slow = bare(10, level);
+  wait(slow, 60);
+  assert.deepEqual([slow.result, slow.reason, slow.stars], ['failed', 'time', 0]);
+});
+
+test('absorbing something forbidden fails the level, by list or by rule', () => {
+  for (const forbidden of [['aphid'], (kind) => kind.type === 'creature']) {
+    const s = bare(10, trial({ forbidden }));
+    assert.ok(s.forbidden.includes('aphid'));
+    assert.ok(!s.meals.includes('aphid'), 'never announced as food');
+    place(s, 'seed', 0, 0, 5);
+    step(s);
+    assert.equal(s.result, null);
+    place(s, 'aphid', 0, 0, 5);
+    step(s);
+    assert.deepEqual([s.result, s.reason, s.culprit, s.stars], ['failed', 'forbidden', 'aphid', 0]);
+    assert.ok(types(s.events).includes('fail'));
+  }
+});
+
+test('a hazard costs a share of the mass in globs, not too often, and stays put', () => {
+  const s = bare(20, trial());
+  const thistle = place(s, 'thistle', 34, 0, 15);
+  s.player.vx = 40;
+  step(s);
+  assert.deepEqual(s.events.find((e) => e.type === 'hurt').kind, 'thistle');
+  near(s.player.mass, 340);
+  near(globs(s).reduce((sum, g) => sum + g.mass, 0), 60);
+  assert.ok(s.player.vx < 0, 'thrown back');
+  near(distance(s, thistle), s.player.r + thistle.r, 1e-6);
+  assert.deepEqual([thistle.x, thistle.y], [34, 0]);
+
+  const lean = () => {
+    s.player.x = thistle.x - s.player.r - thistle.r + 0.1;
+    s.player.y = 0;
+    return {};
+  };
+  assert.equal(run(s, 0.9, lean).filter((e) => e.type === 'hurt').length, 0);
+  assert.equal(run(s, 0.3, lean).filter((e) => e.type === 'hurt').length, 1);
+});
+
+test('a hazard is never absorbed, and never costs a mould its starting size', () => {
+  const big = bare(100, trial());
+  place(big, 'thistle', 0, 0, 30);
+  step(big);
+  assert.deepEqual(big.eaten, {});
+  assert.ok(big.player.r < 100);
+
+  const small = bare(START, trial());
+  place(small, 'thistle', 12, 0, 12);
+  step(small);
+  assert.equal(small.player.r, START);
+  assert.deepEqual(types(small.events).filter((t) => t === 'hurt'), ['hurt']);
+  assert.equal(globs(small).length, 0);
+});
+
+test('outgrowing the roster leaves the garden full of its largest things', () => {
+  const s = bare(5000, trial());
+  run(s, 3);
+  const around = s.things.filter((t) => t.kind !== 'glob');
+  assert.ok(around.length <= 260);
+  const fresh = createGame(trial({ start: 5000, goal: { type: 'size', r: 6000 } }), 1);
+  assert.equal(fresh.things.length, 235);
+  assert.ok(fresh.things.every((t) => KINDS[t.kind].type !== 'hazard' && t.r >= KINDS[t.kind].minR && t.r <= KINDS[t.kind].maxR));
+});
+
+test('a collecting level keeps its targets about from the start', () => {
+  const level = trial({ start: 14, goal: { type: 'collect', kind: 'ladybird', stars: [1, 2, 3], stock: 12 } });
+  const s = createGame(level, 1);
+  assert.ok(s.things.filter((t) => t.kind === 'ladybird' && canEat(14, t.r)).length >= 12);
+});
+
+test('stars are counted from where a run stands', () => {
+  const s = bare(25, trial());
+  assert.equal(starsFor(s), 2);
+});
+
+test('the engine names no kind of thing', () => {
+  const source = readFileSync(new URL('./engine.js', import.meta.url), 'utf8');
+  for (const world of WORLDS) {
+    for (const kind of Object.keys(world.kinds)) assert.ok(!new RegExp(`['.]${kind}\\b`).test(source), kind);
+  }
 });

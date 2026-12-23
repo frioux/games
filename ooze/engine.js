@@ -1,59 +1,36 @@
-// The rules of Ooze: no DOM, no clocks, and the same seed and inputs always give the same run.
+// The rules of Ooze: no DOM, no clocks, and the same level, seed and inputs always give the same run.
 //
-// The garden is seen from above, in world units, y pointing down. The player is a slime mould that
+// The world is seen from above, in world units, y pointing down. The player is a slime mould that
 // only moves by squirting bits of itself away. A circle's radius is the square root of its mass, so
 // absorbing something adds areas. Every speed and distance scales with a radius, which makes the
-// game feel the same at 6 units as at 300.
+// game feel the same at 6 units as at 6 million.
 //
-// state = createGame(seed)
+// state = createGame(level, seed)   level is a level id, or a level object as described in
+//                                   worlds/index.js.
 // step(state, { aim })   advances TICK seconds. aim is null, or { x, y }, the way to travel.
 //                        state.events lists what happened, each { type, ... }:
 //                        'spit' {x, y}, 'eat' {kind, x, y, r}, 'bump' {x, y}, 'unlock' {kind},
-//                        'gulp' {kind, x, y}, 'die' {kind, x, y}, 'win'
+//                        'gulp' {kind, x, y}, 'hurt' {kind, x, y}, 'die' {kind, x, y}, 'win', 'fail'
+//
+// A run is over once state.result is 'won' or 'failed'; state.reason is then 'eaten', 'time',
+// 'forbidden', 'apex' or 'goal', state.culprit the kind that ended an 'eaten' or 'forbidden' run,
+// and state.stars what was earned.
+
+import { LEVELS, WORLDS } from './worlds/index.js';
 
 export const TICK = 1 / 120;
 export const SIGHT = 18; // the view shows this many player radii to the far edge of the longer side
 export const EAT_RATIO = 1.15;
-export const START_RADIUS = 6;
 export const canEat = (eaterR, foodR) => eaterR >= foodR * EAT_RATIO;
 
-const food = (minR, maxR, label, plural) => ({ type: 'food', temper: null, minR, maxR, label, plural });
-// speed is flat out, in the creature's own radii per second; stroll is the share of it used when idle.
-const creature = (temper, minR, maxR, speed, stroll, label, plural) =>
-  ({ type: 'creature', temper, minR, maxR, speed, stroll, label, plural });
-// 3.45 is half the top speed of a player only just big enough to absorb the creature.
-const timid = (minR, maxR, label, plural) => creature('timid', minR, maxR, 3.45, 0.2, label, plural);
-// 2.2 is a little over 40% of the top speed of a player only just small enough to be eaten: faster
-// than it cruises, so it has to spend some of itself to get away, but not all of itself.
-const hunter = (minR, maxR, label, plural) => creature('hunter', minR, maxR, 2.2, 0.25, label, plural);
-
-export const KINDS = {
-  spore: food(2, 3, 'spore', 'spores'),
-  crumb: food(3, 5, 'crumb', 'crumbs'),
-  aphid: timid(4, 6, 'aphid', 'aphids'),
-  seed: food(5, 9, 'seed', 'seeds'),
-  ant: hunter(7, 10, 'ant', 'ants'),
-  berry: food(10, 18, 'berry', 'berries'),
-  ladybird: timid(12, 16, 'ladybird', 'ladybirds'),
-  beetle: hunter(18, 26, 'beetle', 'beetles'),
-  mushroom: food(20, 40, 'mushroom', 'mushrooms'),
-  snail: creature('placid', 30, 45, 0.15, 1, 'snail', 'snails'),
-  strawberry: food(40, 70, 'strawberry', 'strawberries'),
-  mouse: timid(55, 75, 'mouse', 'mice'),
-  frog: hunter(80, 110, 'frog', 'frogs'),
-  apple: food(90, 140, 'apple', 'apples'),
-  robin: hunter(130, 170, 'robin', 'robins'),
-  pumpkin: food(180, 260, 'pumpkin', 'pumpkins'),
-  cat: hunter(260, 320, 'cat', 'cats'),
-  glob: { type: 'glob', temper: null, minR: 0, maxR: Infinity, label: 'glob', plural: 'globs' },
-};
-
-const GARDEN = Object.keys(KINDS).filter((kind) => kind !== 'glob');
+export const KINDS = Object.assign(
+  { glob: { type: 'glob', temper: null, minR: 0, maxR: Infinity, label: 'glob', plural: 'globs' } },
+  ...WORLDS.map((world) => world.kinds),
+);
 
 const SQUIRT_EVERY = 0.18;
 const SQUIRT_SHARE = 0.008; // of the player's mass
 const SQUIRT_PUSH = 0.9; // velocity gained, in player radii per second
-const SQUIRT_MIN_MASS = START_RADIUS ** 2; // squirting never wears the mould below the size it began: smaller, creeping is free
 const GLOB_SPEED = 5;
 const GLOB_DRAG = 1.5;
 const GLOB_GRACE = 0.5;
@@ -77,6 +54,11 @@ const TIRED_FOR = 2;
 const TIRED_PACE = 0.3;
 const NEWBORN = 1;
 
+const HURT_SHARE = 0.15; // of the player's mass, lost to a hazard
+const HURT_EVERY = 1;
+const HURT_GLOBS = 6;
+const RECOIL = 2.5; // player radii per second, away from a hazard
+
 const POPULATION = 235; // things within FIELD of the player
 const PER_STEP = 3;
 const CLEARING = 4; // player radii left empty at the start
@@ -85,25 +67,31 @@ const NEAR = 1.5; // of R: nothing appears nearer than this later on
 const FIELD = 2.4;
 const FORGET = 3.2;
 const SPECK = 0.1; // of the player's radius: smaller things are forgotten
-const CATS = 4; // kept about once the player is big enough to absorb one
+const HAZARD_SPECK = 0.25; // of the player's radius: smaller hazards are forgotten sooner, to be fair
+const APEXES = 4; // kept about once the player is big enough to absorb one
+const STOCK = 24; // targets of a collecting level kept about, unless the level says otherwise
 
 // How much of what appears is of each size, in player radii. Food worth having leans towards the
 // small end of its band (`lean`), which is what paces the run. Hunters start rare, so that a new
 // mould has room to find its feet; whatever share they do not take is food worth having.
 const EDIBLE = 1 / EAT_RATIO;
-const HUNTERS_AT_FIRST = 0.03;
-const HUNTERS_LATER = 0.13;
-const LATER = 60; // the player radius by which hunters are as common as they get
-const WORTH = { bands: [{ lo: 0.3, hi: 0.65, lean: 4 }] };
-const DUST = { share: 0.18, bands: [{ lo: 0.2, hi: 0.3 }] };
+const HUNTERS = [0.03, 0.13]; // the share at the start, and once the player has grown GROWN times
+const GROWN = 10;
+const HAZARDS = 0.04;
+const solid = (k) => k.type !== 'hazard';
+const LEAN = 4;
+const WORTH = { bands: [{ lo: 0.3, hi: 0.65, only: solid }] };
+const DUST = { share: 0.18, bands: [{ lo: 0.2, hi: 0.3, only: solid }] };
 const IN_THE_WAY = {
   share: 0.2,
   bands: [
-    { lo: EDIBLE, hi: EAT_RATIO },
-    { lo: EAT_RATIO, hi: 3.2, only: (k) => k.temper !== 'hunter' },
+    { lo: EDIBLE, hi: EAT_RATIO, only: solid },
+    { lo: EAT_RATIO, hi: 3.2, only: (k) => solid(k) && k.temper !== 'hunter' },
   ],
 };
 const HUNTING = { bands: [{ lo: EAT_RATIO, hi: 3.2, only: (k) => k.temper === 'hunter' }] };
+const PRICKLY = { bands: [{ lo: 0.4, hi: 2.2, only: (k) => k.type === 'hazard' }] };
+const TRIES = 40;
 
 // mulberry32, with its whole state in one number.
 function random(state) {
@@ -118,25 +106,28 @@ const between = (state, lo, hi) => lo + random(state) * (hi - lo);
 // Returns { kind, r } for something that suits the player's size.
 function choose(state) {
   const size = state.player.r;
-  for (;;) {
-    const roll = random(state);
-    const grown = Math.min(1, Math.log(size / START_RADIUS) / Math.log(LATER / START_RADIUS));
-    const hunters = HUNTERS_AT_FIRST + (HUNTERS_LATER - HUNTERS_AT_FIRST) * Math.max(0, grown);
-    const { bands } =
-      roll < hunters ? HUNTING
-      : roll < hunters + IN_THE_WAY.share ? IN_THE_WAY
-      : roll < hunters + IN_THE_WAY.share + DUST.share ? DUST
+  const grown = Math.max(0, Math.min(1, Math.log(size / state.start) / Math.log(GROWN)));
+  const [first, later] = state.hunters;
+  const hunters = first + (later - first) * grown;
+  const hazards = state.roster.some((kind) => KINDS[kind].type === 'hazard') ? HAZARDS : 0;
+  for (let tries = 0; tries < TRIES; tries++) {
+    let roll = random(state);
+    const mix =
+      (roll -= hunters) < 0 ? HUNTING
+      : (roll -= IN_THE_WAY.share) < 0 ? IN_THE_WAY
+      : (roll -= DUST.share) < 0 ? DUST
+      : (roll -= hazards) < 0 ? PRICKLY
       : WORTH;
     const options = [];
     let total = 0;
-    for (const band of bands) {
-      for (const kind of GARDEN) {
+    for (const band of mix.bands) {
+      for (const kind of state.roster) {
         const k = KINDS[kind];
         const lo = Math.max(k.minR, band.lo * size);
         const hi = Math.min(k.maxR, band.hi * size);
         if (hi <= lo || (band.only && !band.only(k))) continue;
         total += (hi - lo) / (k.maxR - k.minR);
-        options.push({ kind, lo, hi, lean: band.lean ?? 1, upTo: total });
+        options.push({ kind, lo, hi, lean: mix === WORTH ? state.lean : 1, upTo: total });
       }
     }
     // Some sizes have, say, no hunter big enough: roll again.
@@ -145,6 +136,11 @@ function choose(state) {
     const { kind, lo, hi, lean } = options.find((o) => pick < o.upTo) ?? options.at(-1);
     return { kind, r: lo + (hi - lo) * random(state) ** lean };
   }
+  // The player has outgrown the roster: carry on with the largest things there are.
+  const largest = state.roster.filter((kind) => solid(KINDS[kind])).sort((a, b) => KINDS[b].maxR - KINDS[a].maxR).slice(0, 3);
+  const kind = largest[Math.floor(random(state) * largest.length)];
+  const { minR, maxR } = KINDS[kind];
+  return { kind, r: between(state, (minR + maxR) / 2, maxR) };
 }
 
 function makeThing(state, kind, x, y, r) {
@@ -170,9 +166,22 @@ function scatter(state, { kind, r }, near, far) {
 
 const isDanger = (player, thing) => KINDS[thing.kind].temper === 'hunter' && canEat(thing.r, player.r);
 
+// The last thing to find should not be down to luck: the apex, or the thing being collected.
+function stock(state, near, far) {
+  const { kind } = state.staple;
+  const { minR, maxR } = KINDS[kind];
+  const r = between(state, minR, Math.min(maxR, state.player.r * EDIBLE));
+  return scatter(state, { kind, r }, near, far);
+}
+
+const stockable = (state) => state.staple && canEat(state.player.r, KINDS[state.staple.kind].minR);
+
 function fillStart(state) {
   const { player } = state;
   const R = SIGHT * player.r;
+  if (state.goal.type === 'collect' && stockable(state)) {
+    for (let i = 0; i < state.staple.count; i++) stock(state, CLEARING * player.r * 2, FIELD * R);
+  }
   while (state.things.length < POPULATION) {
     const pick = choose(state);
     const clear = CLEARING * player.r + pick.r;
@@ -182,55 +191,117 @@ function fillStart(state) {
 }
 
 function tend(state) {
-  const { player } = state;
+  const { player, staple } = state;
   const R = SIGHT * player.r;
   const forget = (FORGET * R) ** 2;
   const field = (FIELD * R) ** 2;
   let count = 0;
-  let cats = 0;
+  let stocked = 0;
   let kept = 0;
   for (const t of state.things) {
     if (t.kind !== 'glob') {
       const d = (t.x - player.x) ** 2 + (t.y - player.y) ** 2;
-      if (d > forget || t.r < SPECK * player.r) continue;
+      const speck = KINDS[t.kind].type === 'hazard' ? HAZARD_SPECK : t.kind === staple?.kind ? 0 : SPECK;
+      if (d > forget || t.r < speck * player.r) continue;
       if (d <= field) {
         count++;
-        if (t.kind === 'cat' && canEat(player.r, t.r)) cats++;
+        if (t.kind === staple?.kind && canEat(player.r, t.r)) stocked++;
       }
     }
     state.things[kept++] = t;
   }
   state.things.length = kept;
 
-  // The last thing to find should not be down to luck.
-  if (cats < CATS && canEat(player.r, KINDS.cat.minR)) {
-    const r = between(state, KINDS.cat.minR, Math.min(KINDS.cat.maxR, player.r * EDIBLE));
-    scatter(state, { kind: 'cat', r }, NEAR * R, FIELD * R);
-  }
+  if (stockable(state) && stocked < staple.count) stock(state, NEAR * R, FIELD * R);
   for (let i = 0; i < PER_STEP && count < POPULATION; i++, count++) {
     scatter(state, choose(state), NEAR * R, FIELD * R);
   }
 }
 
-export function createGame(seed) {
+// The kinds a level forbids, from its list or its predicate.
+function forbiddenIn(level) {
+  const rule = level.forbidden;
+  if (!rule) return [];
+  return typeof rule === 'function' ? level.roster.filter((kind) => rule(KINDS[kind], kind)) : [...rule];
+}
+
+export function createGame(level, seed) {
+  const def = typeof level === 'string' ? LEVELS[level] : level;
+  const { start, goal } = def;
+  // Smallest first, so that what the player has unlocked is always the start of the list.
+  const roster = [...def.roster].sort((a, b) => KINDS[a].minR - KINDS[b].minR);
+  const forbidden = forbiddenIn(def);
+  const meals = roster.filter((kind) => KINDS[kind].type !== 'hazard' && !forbidden.includes(kind));
   const state = {
+    level: def.id,
+    goal: { ...goal },
+    start,
+    limit: def.time,
+    roster,
+    forbidden,
+    meals, // what can ever be worth absorbing
+    hunters: [...(def.hunters ?? HUNTERS)],
+    lean: def.lean ?? LEAN,
+    staple:
+      goal.type === 'collect' ? { kind: goal.kind, count: goal.stock ?? STOCK }
+      : goal.apex ? { kind: goal.apex, count: APEXES }
+      : null,
     rng: seed | 0,
     time: 0,
-    player: { x: 0, y: 0, vx: 0, vy: 0, mass: START_RADIUS ** 2, r: START_RADIUS, aimX: 0, aimY: -1 },
+    timeLeft: def.time,
+    player: { x: 0, y: 0, vx: 0, vy: 0, mass: start ** 2, r: start, aimX: 0, aimY: -1 },
     things: [],
     eaten: {},
-    biggest: START_RADIUS,
-    unlocked: GARDEN.filter((kind) => canEat(START_RADIUS, KINDS[kind].minR)),
-    dead: false,
-    killer: null,
-    won: false,
+    biggest: start,
+    unlocked: meals.filter((kind) => canEat(start, KINDS[kind].minR)),
+    result: null,
+    reason: null,
+    culprit: null,
+    stars: 0,
     events: [],
     nextId: 1,
     cooldown: 0, // until the next squirt
     bumpWait: 0,
+    hurtWait: 0,
   };
   fillStart(state);
   return state;
+}
+
+// What a run is measured by: radius reached, number collected, or seconds taken.
+export function score(state) {
+  const { goal } = state;
+  if (goal.type === 'collect') return state.eaten[goal.kind] ?? 0;
+  return goal.type === 'race' ? state.time : state.player.r;
+}
+
+// The stars a run would earn if it were passed as it stands.
+export function starsFor(state) {
+  const { goal } = state;
+  if (goal.type === 'collect') return goal.stars.filter((n) => score(state) >= n).length;
+  if (goal.type === 'race') return goal.stars.filter((seconds) => state.time <= seconds + 1e-9).length;
+  if (goal.apex && state.eaten[goal.apex]) return 3;
+  return [goal.r, goal.gold, goal.top].filter((r) => r !== undefined && state.player.r >= r).length;
+}
+
+function finish(state, result, reason, culprit = null) {
+  state.result = result;
+  state.reason = reason;
+  state.culprit = culprit;
+  state.stars = result === 'won' ? starsFor(state) : 0;
+  if (reason !== 'eaten') state.events.push({ type: result === 'won' ? 'win' : 'fail' });
+}
+
+// Ends the run if the goal or the clock says so.
+function judge(state) {
+  const { goal, player } = state;
+  if (goal.type === 'race' && player.r >= goal.r) return finish(state, 'won', 'goal');
+  if (state.timeLeft > 0) return;
+  const passed =
+    goal.type === 'size' ? player.r >= goal.r
+    : goal.type === 'collect' ? score(state) >= goal.stars[0]
+    : false;
+  finish(state, passed ? 'won' : 'failed', 'time');
 }
 
 function resize(body, mass) {
@@ -244,7 +315,8 @@ function squirt(state) {
   p.vx += p.aimX * push;
   p.vy += p.aimY * push;
   state.cooldown = SQUIRT_EVERY;
-  if (p.mass < SQUIRT_MIN_MASS) return;
+  // Squirting never wears the mould below the size it began: smaller, creeping is free.
+  if (p.mass < state.start ** 2) return;
 
   const mass = p.mass * SQUIRT_SHARE;
   const speed = GLOB_SPEED * p.r;
@@ -391,10 +463,8 @@ function absorb(state, thing) {
   state.events.push({ type: 'eat', kind: thing.kind, x: thing.x, y: thing.y, r: thing.r });
   if (thing.kind === 'glob') return;
   state.eaten[thing.kind] = (state.eaten[thing.kind] ?? 0) + 1;
-  if (thing.kind === 'cat') {
-    state.won = true;
-    state.events.push({ type: 'win' });
-  }
+  if (state.forbidden.includes(thing.kind)) finish(state, 'failed', 'forbidden', thing.kind);
+  else if (thing.kind === state.goal.apex) finish(state, 'won', 'apex');
 }
 
 // Pushes the player out of something solid.
@@ -416,11 +486,40 @@ function bump(state, t, dx, dy, distance) {
   state.events.push({ type: 'bump', x: p.x - nx * p.r, y: p.y - ny * p.r });
 }
 
+// A hazard bites: some of the player sprays off in globs, which it can gather up again.
+function hurt(state, hazard, dx, dy, distance) {
+  if (state.hurtWait > 0) return;
+  state.hurtWait = HURT_EVERY;
+  const p = state.player;
+  const nx = distance ? dx / distance : -p.aimX;
+  const ny = distance ? dy / distance : -p.aimY;
+  const x = p.x - nx * p.r;
+  const y = p.y - ny * p.r;
+  p.vx += nx * RECOIL * p.r;
+  p.vy += ny * RECOIL * p.r;
+  state.events.push({ type: 'hurt', kind: hazard.kind, x, y });
+  const lost = Math.min(p.mass * HURT_SHARE, p.mass - state.start ** 2);
+  if (lost <= 0) return;
+  resize(p, p.mass - lost);
+  const size = Math.sqrt(lost / HURT_GLOBS);
+  for (let i = 0; i < HURT_GLOBS; i++) {
+    const angle = Math.atan2(ny, nx) + (i / (HURT_GLOBS - 1) - 0.5) * 4;
+    const out = p.r + size * 1.2;
+    const glob = makeThing(state, 'glob', p.x + Math.cos(angle) * out, p.y + Math.sin(angle) * out, size);
+    glob.mass = lost / HURT_GLOBS;
+    glob.vx = Math.cos(angle) * GLOB_SPEED * p.r;
+    glob.vy = Math.sin(angle) * GLOB_SPEED * p.r;
+    glob.heading = angle;
+  }
+}
+
 function touch(state) {
   const p = state.player;
+  state.hurtWait = Math.max(0, state.hurtWait - TICK);
   state.bumpWait = Math.max(0, state.bumpWait - TICK);
   const gone = new Set();
-  for (const t of state.things) {
+  // Over a copy, because a hazard adds globs.
+  for (const t of [...state.things]) {
     const dx = p.x - t.x;
     const dy = p.y - t.y;
     const reach = p.r + t.r;
@@ -431,16 +530,18 @@ function touch(state) {
       if (t.age < GLOB_GRACE) continue;
       gone.add(t);
       absorb(state, t);
+    } else if (KINDS[t.kind].type === 'hazard') {
+      hurt(state, t, dx, dy, distance);
+      bump(state, t, dx, dy, distance);
     } else if (canEat(p.r, t.r)) {
       if (distance >= p.r) continue;
       gone.add(t);
       absorb(state, t);
-      if (state.won) break;
+      if (state.result) break;
     } else if (isDanger(p, t)) {
       if (distance >= t.r) continue;
-      state.dead = true;
-      state.killer = t.kind;
       state.events.push({ type: 'die', kind: t.kind, x: p.x, y: p.y });
+      finish(state, 'failed', 'eaten', t.kind);
       break;
     } else {
       bump(state, t, dx, dy, distance);
@@ -451,27 +552,30 @@ function touch(state) {
 
 function grow(state) {
   const { r } = state.player;
+  const { meals, unlocked } = state;
   state.biggest = Math.max(state.biggest, r);
-  // Kinds are listed smallest first, so what is unlocked is always the start of the list.
-  while (state.unlocked.length < GARDEN.length) {
-    const kind = GARDEN[state.unlocked.length];
+  while (unlocked.length < meals.length) {
+    const kind = meals[unlocked.length];
     if (!canEat(r, KINDS[kind].minR)) break;
-    state.unlocked.push(kind);
+    unlocked.push(kind);
     state.events.push({ type: 'unlock', kind });
   }
 }
 
 export function step(state, { aim = null } = {}) {
   state.events.length = 0;
-  if (state.dead || state.won) return state;
+  if (state.result) return state;
 
   state.time += TICK;
+  // Rounded, so that the clock runs out on a whole tick.
+  state.timeLeft = Math.max(0, Math.round((state.limit - state.time) / TICK) * TICK);
   movePlayer(state, aim);
   moveThings(state);
   state.things = state.things.filter((t) => t.kind !== 'glob' || t.age < GLOB_LIFE);
   gulp(state);
   touch(state);
   grow(state);
-  if (!state.dead && !state.won) tend(state);
+  if (!state.result) judge(state);
+  if (!state.result) tend(state);
   return state;
 }

@@ -1,7 +1,7 @@
 // Small wet synthesised sounds. The AudioContext is created on the first user gesture.
 //
 // audio = createAudio(isMuted)
-//   audio.play(name, size)   'spit', 'eat', 'bump', 'unlock', 'gulp', 'die', 'win' or 'beat';
+//   audio.play(name, size)   'spit', 'eat', 'bump', 'unlock', 'gulp', 'hurt', 'die', 'win', 'fail' or 'beat';
 //                            `size` is the meal's radius as a share of the player's, for 'eat'
 
 export function createAudio(isMuted) {
@@ -124,6 +124,11 @@ export function createAudio(isMuted) {
       tone(1174.7, { at: 0.1, length: 0.3, type: 'triangle', volume: 0.08 });
     },
     gulp: () => tone(300, { length: 0.07, slide: 0.55, volume: 0.04 }),
+    hurt: () => {
+      noise({ length: 0.2, volume: 0.18, freq: 2200, slide: 0.3, q: 3 });
+      tone(240, { length: 0.22, type: 'square', slide: 0.4, volume: 0.07 });
+    },
+    fail: () => [392, 311.1, 233.1].forEach((f, i) => tone(f, { at: i * 0.17, length: 0.4, type: 'triangle', volume: 0.09 })),
     die: () => {
       noise({ length: 0.32, volume: 0.22, freq: 1500, slide: 0.15, q: 2 });
       noise({ at: 0.09, length: 0.18, volume: 0.14, freq: 500, slide: 0.4, q: 6 });
