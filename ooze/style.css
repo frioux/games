@@ -347,7 +347,7 @@ dd { font: 700 2rem var(--serif); font-variant-numeric: tabular-nums; }
   font-weight: 700;
 }
 .tally:empty { display: none; }
-.tally li { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.tally li { display: flex; align-items: center; gap: 6px; min-width: 0; line-height: 1.15; }
 .tally canvas { flex: none; }
 
 /* Short screens, such as a phone on its side. */
