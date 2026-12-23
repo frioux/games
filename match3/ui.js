@@ -356,6 +356,15 @@ function exitTarget(params) {
   return params.mode === 'journey' ? '#journey' : '';
 }
 
+const CONTROLS = `<h3>Controls</h3>
+  <dl class="controls">
+    <dt>Swap</dt><dd>Swipe a piece toward the one next to it</dd>
+    <dt>Or</dt><dd>Tap a piece, then the one next to it</dd>
+    <dt>Hint</dt><dd>💡 button</dd>
+    <dt>Pause</dt><dd>❚❚ button or Esc</dd>
+    <dt>Resume</dt><dd>Resume button or Esc</dd>
+  </dl>`;
+
 function showPause() {
   const session = game;
   if (!session || session.over) return;
@@ -368,7 +377,8 @@ function showPause() {
      <button class="btn" data-action="restart">Restart</button>
      <button class="btn" data-action="sound">${soundLabel()}</button>
      ${session.params.mode === 'journey' ? '<button class="btn" data-action="levels">Levels</button>' : ''}
-     <button class="btn ghost" data-action="home">Home</button>`,
+     <button class="btn ghost" data-action="home">Home</button>
+     ${CONTROLS}`,
     {
       resume: () => {
         closeOverlay();

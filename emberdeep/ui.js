@@ -1052,6 +1052,30 @@ function closeOverlay() {
   overlay.onclick = null;
 }
 
+const CONTROLS = `<h3>Controls</h3>
+  <dl class="controls">
+    <dt>Step or strike</dt><dd>Swipe, or tap the tile beside you</dd>
+    <dt>Walk</dt><dd>Tap a far tile. Touch again to stop</dd>
+    <dt>Wait</dt><dd>Tap your hero or Wait</dd>
+    <dt>Read a foe</dt><dd>Tap one that is not beside you</dd>
+    <dt>Skill or item</dt><dd>Tap it, then swipe or tap a direction, or tap it again if it needs no aim</dd>
+    <dt>Quick aim</dt><dd>Drag from its button and let go</dd>
+    <dt>Cancel aim</dt><dd>Tap it again, or tap your hero</dd>
+    <dt>Boons</dt><dd>Top right button</dd>
+    <dt>Pause</dt><dd>Top left button</dd>
+  </dl>
+  <h3>Keys</h3>
+  <dl class="controls">
+    <dt>Step or aim</dt><dd>Arrows, WASD or HJKL</dd>
+    <dt>Wait</dt><dd>Space or .</dd>
+    <dt>Skills</dt><dd>1 to 3</dd>
+    <dt>Items</dt><dd>4 to 8</dd>
+    <dt>Use, no aim</dt><dd>Same number again, or Enter</dd>
+    <dt>Pick a card or stair</dt><dd>Number keys</dd>
+    <dt>Boons</dt><dd>B</dd>
+    <dt>Pause, resume</dt><dd>Esc (cancels an aim first)</dd>
+  </dl>`;
+
 function showPause() {
   const session = game;
   if (!session || session.state.status !== 'play') return;
@@ -1066,7 +1090,8 @@ function showPause() {
      ${button('resume', 'Resume', 'primary')}
      ${mode === 'trial' ? button('restart', 'Restart') : button('giveup', 'End this run')}
      ${button('sound', soundLabel())}
-     ${button('quit', mode === 'trial' ? 'Trials' : 'Save and quit', 'ghost')}`,
+     ${button('quit', mode === 'trial' ? 'Trials' : 'Save and quit', 'ghost')}
+     ${CONTROLS}`,
     {
       resume: closeOverlay,
       restart: () => startGame(session.params),
