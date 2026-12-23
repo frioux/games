@@ -1276,6 +1276,30 @@ function resolve(index) {
 
 // ---------------------------------------------------------------- pause
 
+// Each thing to do, then how: by touch or mouse, and by keyboard.
+const CONTROLS = [
+  ['Move', 'Drag anywhere, or WASD or the arrows'],
+  ['Attack', 'Your weapons do it on their own'],
+  ['Dash', 'Orange button, a second finger, or Space'],
+  ['Surge', 'Glowing button when full, or E, K or Shift'],
+  ['Swap weapons', 'The Surge button on this screen, or Q'],
+  ['Fly', 'Step on a whirly vent. With Wings, push into open sky'],
+  ['Land', 'Let go over ground'],
+  ['Gates', 'Walk into an open one'],
+  ['Stalls', 'Walk up to one'],
+  ['Cards', 'Tap one, or 1 to 4 then Enter'],
+  ['Pause', 'Button at the top, Esc or P'],
+  ['Resume', 'Resume, Esc or P'],
+];
+
+function controlsList() {
+  const box = element('div', 'controls');
+  const list = element('dl');
+  for (const [name, how] of CONTROLS) list.append(element('dt', '', name), element('dd', '', how));
+  box.append(element('h3', '', 'Controls'), list);
+  return box;
+}
+
 function buildSummary() {
   const list = element('ul', 'summary');
   if (!game.state.hero.weapon) return list;
@@ -1335,6 +1359,7 @@ function showPause() {
   const label = () => (sound.textContent = store.isMuted() ? 'Sound and buzz: off' : 'Sound and buzz: on');
   label();
   sheet.append(
+    controlsList(),
     buildSummary(),
     sound,
     button('Restart run', 'btn', showRestart),

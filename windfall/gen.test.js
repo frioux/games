@@ -147,9 +147,40 @@ test('treasure lies on open ground, on the main land or an islet', () => {
   }
 });
 
+// Sky between two tiles, as the generator measures it.
+const gapBetween = ({ w }, i, j) => Math.hypot(
+  Math.max(0, Math.abs((i % w) - (j % w)) - 1),
+  Math.max(0, Math.abs(Math.floor(i / w) - Math.floor(j / w)) - 1),
+);
+
+test('every islet has a vent on it and one on the near shore, so none needs wings', () => {
+  let islets = 0;
+  for (const type of Object.keys(ISLES)) {
+    each(type, (isl, label) => {
+      const main = mainLand(isl);
+      const vents = isl.vents.map((v) => index(isl, v));
+      const shore = vents.filter((v) => main.has(v));
+      const seen = new Set();
+      isl.tiles.forEach((t, i) => {
+        if (t === 'void' || main.has(i) || seen.has(i)) return;
+        const islet = [...region(isl, { x: i % isl.w, y: Math.floor(i / isl.w) }, ['ground', 'vent'])];
+        for (const j of islet) seen.add(j);
+        islets++;
+        assert.ok(islet.some((j) => vents.includes(j)), `${label}: no way back`);
+        assert.ok(shore.some((v) => islet.some((j) => gapBetween(isl, v, j) <= 5)), `${label}: no way over`);
+      });
+      for (const v of isl.vents.filter((p) => main.has(index(isl, p)) && type !== 'boss')) {
+        for (const k of [isl.start, ...isl.gates, ...isl.stalls]) {
+          assert.ok(Math.max(Math.abs(k.x - v.x), Math.abs(k.y - v.y)) > 1, `${label}: a vent in the way`);
+        }
+      }
+    });
+  }
+  assert.ok(islets > 500, `only ${islets} islets`);
+});
+
 test('islets hold treasure, sometimes a chest, within reach of a flight from land', () => {
   let chests = 0;
-  let shoreVents = 0;
   each('camps', (isl, label) => {
     const main = mainLand(isl);
     const away = isl.treasure.filter((t) => !main.has(index(isl, t)));
@@ -161,10 +192,8 @@ test('islets hold treasure, sometimes a chest, within reach of a flight from lan
       assert.ok(gap <= 9, `${label}: ${gap.toFixed(1)} tiles out`);
     }
     chests += away.filter((t) => t.kind === 'chest').length;
-    shoreVents += isl.vents.filter((v) => main.has(index(isl, v))).length;
   });
   assert.ok(chests > 5);
-  assert.ok(shoreVents > 10);
 });
 
 test('boss arenas are roomy, quiet islands small and free of hazards', () => {

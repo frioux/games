@@ -583,6 +583,12 @@ body:has(#overlay.choice:not([hidden])) :is(.progress, #flow, #timer, #boss, #ba
 .summary b { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; font-size: 0.95rem; }
 .summary small { display: block; font-size: 0.82rem; line-height: 1.3; color: var(--soft); }
 
+.controls { padding: 0 11px 9px; border-radius: 14px; background: #fff; border: 1px solid var(--line); text-align: left; }
+.controls h3 { margin-bottom: 4px; text-align: center; }
+.controls dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 0.82rem; line-height: 1.3; }
+.controls dt { font-weight: 900; }
+.controls dd { color: var(--soft); font-weight: 700; }
+
 .end.lost { background: linear-gradient(180deg, #f1ecfb, #dcd8f2); }
 .end.lost h2 { color: #4b3a8f; }
 .end.won { background: linear-gradient(180deg, #fffbe9, #ffe3c2); }

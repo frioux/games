@@ -37,6 +37,7 @@ const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 // How each kind of island is laid out. chain: blobs joined by bridges from the start up to the gates, with
 // islets beside them. round: one arena. small: a quiet clearing. run: a long chain to flee along.
+// Every islet has a vent on it and another on the near shore, so none needs wings to reach or to leave.
 const LAYOUT = {
   camps: 'chain', elite: 'chain', gauntlet: 'chain', trial: 'chain', crumble: 'run',
   ambush: 'round', lair: 'round', boss: 'round', peddler: 'small', shrine: 'small', vault: 'small',
@@ -178,7 +179,9 @@ function attempt(box, depth, type) {
     const y = between(box, 1, h - 1 - size);
     // Too close and a dash would cross; too far and the first wings could not.
     if (gapToLand(map, x, y, size, () => true).distance < 3) continue;
-    const gap = gapToLand(map, x, y, size, (i) => main[i]);
+    // The shore vent goes on the nearest plain ground of the main land that is not beside anything else. An
+    // islet with no such spot in range is given up. A vent flight lasts 3 seconds, far more than the way across.
+    const gap = gapToLand(map, x, y, size, (i) => main[i] && tiles[i] === 'ground' && clearOfKeep(i % w, Math.floor(i / w), 1));
     if (gap.distance > 5) continue;
     for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) set(x + dx, y + dy, 'ground');
     islets++;
@@ -194,9 +197,7 @@ function attempt(box, depth, type) {
     else if (roll < 0.45) add('heart', 1);
     const caches = Math.min(spots.length, between(box, 2, 3));
     for (let i = 0; i < caches; i++) add('mote', 3);
-    // About half the time the near shore also has a vent, so no wings are needed.
-    const shore = gap.shore;
-    if (random(box) < 0.5 && get(shore.x, shore.y) === 'ground' && clearOfKeep(shore.x, shore.y, 1)) addVent(shore.x, shore.y);
+    addVent(gap.shore.x, gap.shore.y);
   }
   if (wanted && !islets && type !== 'crumble') return null;
   if (type === 'boss') {
