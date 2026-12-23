@@ -1,0 +1,136 @@
+:root {
+  --font: ui-rounded, 'SF Pro Rounded', 'Nunito', 'Quicksand', 'Segoe UI', system-ui, sans-serif;
+  --gold: #ffe27a;
+  --safe-top: env(safe-area-inset-top);
+  --safe-right: env(safe-area-inset-right);
+  --safe-bottom: env(safe-area-inset-bottom);
+  --safe-left: env(safe-area-inset-left);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #07061a;
+  color: #fff6e0;
+  font-family: var(--font);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+
+#app { position: fixed; top: 0; left: 0; width: 100%; height: 100vh; height: 100dvh; }
+#world { display: block; width: 100%; height: 100%; touch-action: none; }
+
+.bar {
+  position: absolute;
+  top: calc(var(--safe-top) + 10px);
+  left: calc(var(--safe-left) + 14px);
+  right: calc(var(--safe-right) + 14px);
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.round {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 246, 224, 0.28);
+  border-radius: 50%;
+  background: rgba(14, 10, 40, 0.55);
+  color: inherit;
+  font: 800 1.25rem var(--font);
+  text-decoration: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.round:active { transform: scale(0.94); }
+#mute { margin-left: auto; }
+body[data-mode='playing'] #home { display: none; }
+
+#score {
+  position: absolute;
+  top: calc(var(--safe-top) + 62px);
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 4rem;
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 18px rgba(255, 210, 100, 0.6), 0 3px 0 rgba(20, 10, 50, 0.6);
+  pointer-events: none;
+}
+body:not([data-mode='playing'], [data-mode='paused']) #score { display: none; }
+
+.panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+body[data-mode='title'] #title,
+body[data-mode='over'] #over,
+body[data-mode='paused'] #paused { visibility: visible; opacity: 1; transition: opacity 0.3s; }
+
+h1 {
+  margin-top: max(18vh, calc(var(--safe-top) + 70px));
+  font-size: clamp(3.4rem, 18vw, 6rem);
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  color: #fff3b0;
+  text-shadow: 0 0 12px rgba(255, 215, 90, 0.85), 0 0 44px rgba(255, 170, 70, 0.6), 0 4px 0 rgba(60, 25, 80, 0.7);
+}
+h2 { font-size: 2.1rem; font-weight: 900; }
+
+.hint {
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-shadow: 0 2px 8px rgba(10, 6, 30, 0.9);
+  animation: breathe 1.8s ease-in-out infinite;
+}
+@keyframes breathe { 50% { opacity: 0.45; } }
+
+#title .hint { position: absolute; top: 58%; }
+#title .best { position: absolute; top: 65%; font-size: 1.05rem; text-shadow: 0 2px 8px rgba(10, 6, 30, 0.9); }
+#title .best b { color: var(--gold); font-size: 1.3rem; }
+
+#over, #paused { justify-content: center; gap: 28px; }
+#paused { background: rgba(7, 6, 26, 0.55); }
+.card {
+  width: min(280px, 80%);
+  padding: 22px 20px 20px;
+  border: 1px solid rgba(255, 246, 224, 0.22);
+  border-radius: 26px;
+  background: rgba(18, 12, 46, 0.82);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45), inset 0 0 40px rgba(130, 90, 200, 0.18);
+}
+#record { margin-top: 8px; color: var(--gold); font-weight: 900; text-shadow: 0 0 14px rgba(255, 210, 90, 0.9); }
+dl { display: flex; margin-top: 14px; }
+dl div { flex: 1; }
+dt { font-size: 0.85rem; opacity: 0.7; text-transform: uppercase; letter-spacing: 0.1em; }
+dd { font-size: 2.6rem; font-weight: 900; font-variant-numeric: tabular-nums; }
+
+/* Short screens, such as a phone on its side. */
+@media (max-height: 500px) {
+  h1 { margin-top: calc(var(--safe-top) + 18px); font-size: 3.2rem; }
+  #score { top: calc(var(--safe-top) + 12px); font-size: 3rem; }
+  #over { gap: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hint { animation: none; }
+}

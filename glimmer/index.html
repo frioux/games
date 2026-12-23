@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Glimmer</title>
+  <meta name="description" content="Glimmer, a one-button flight: guide a firefly through bramble gates over a twilight marsh.">
+  <meta name="theme-color" content="#0b0a2a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Glimmer">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="ui.js"></script>
+</head>
+<body>
+  <main id="app">
+    <canvas id="world" aria-label="Glimmer. Tap or press Space to flutter."></canvas>
+    <header class="bar">
+      <a class="round" id="home" href="../" aria-label="All games">←</a>
+      <button class="round" id="mute"></button>
+    </header>
+    <div id="score" aria-live="polite">0</div>
+
+    <section id="title" class="panel">
+      <h1>Glimmer</h1>
+      <p class="hint">tap to fly</p>
+      <p class="best">Best <b id="title-best">0</b></p>
+    </section>
+
+    <section id="over" class="panel" aria-live="polite">
+      <div class="card">
+        <h2>Lights out</h2>
+        <p id="record" hidden>✦ New best ✦</p>
+        <dl>
+          <div><dt>Score</dt><dd id="final">0</dd></div>
+          <div><dt>Best</dt><dd id="over-best">0</dd></div>
+        </dl>
+      </div>
+      <p class="hint">tap to retry</p>
+    </section>
+
+    <section id="paused" class="panel" aria-live="polite">
+      <h2>Resting</h2>
+      <p class="hint">tap to continue</p>
+    </section>
+  </main>
+  <noscript>Glimmer needs JavaScript.</noscript>
+</body>
+</html>
