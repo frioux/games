@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>Emberdeep</title>
-  <meta name="description" content="Emberdeep, a lantern-lit turn-based roguelike with curated trials, random descents and a daily run.">
+  <meta name="description" content="Emberdeep, a lantern-lit turn-based roguelike: shove foes into pits, walls and each other, nine floors down.">
   <meta name="theme-color" content="#0d0c1d">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -29,11 +29,34 @@
         <p>One lantern. A great deal of dark.</p>
       </div>
       <nav class="modes">
-        <button class="mode trials" id="go-trials"><span class="badge" data-icon="gem"></span><span><b>Trials</b><small id="trials-status"></small></span></button>
-        <button class="mode descent" id="go-descent"><span class="badge" data-icon="skeleton"></span><span><b>Descent</b><small id="descent-status"></small></span></button>
-        <button class="mode daily" id="go-daily"><span class="badge" data-icon="phoenix"></span><span><b>Daily</b><small id="daily-status"></small></span></button>
-        <button class="seeded" id="go-seed">Seeded run</button>
+        <button class="mode descent" id="go-descent"><span class="badge" data-icon="skull" data-size="46"></span><span><b>Descent</b><small id="descent-status"></small></span></button>
+        <button class="mode daily" id="go-daily"><span class="badge" data-icon="phoenix" data-size="46"></span><span><b>Daily</b><small id="daily-status"></small></span></button>
+        <button class="mode trials" id="go-trials"><span class="badge" data-icon="heave" data-size="46"></span><span><b>Trials</b><small id="trials-status"></small></span></button>
+        <div class="minor">
+          <button id="go-den"></button>
+          <button id="go-seed">Seeded run</button>
+        </div>
       </nav>
+    </section>
+
+    <section id="setup" class="screen" inert>
+      <header class="bar">
+        <button class="round" id="setup-back" aria-label="Back">←</button>
+        <h2>Who goes down?</h2>
+        <span class="round ghost"></span>
+      </header>
+      <div id="setup-body" class="scroll"></div>
+      <button class="btn primary big" id="set-out">Light the lantern</button>
+    </section>
+
+    <section id="den" class="screen" inert>
+      <header class="bar">
+        <button class="round" id="den-back" aria-label="Back">←</button>
+        <h2>The den</h2>
+        <span class="total" id="den-gems"></span>
+      </header>
+      <nav id="den-tabs" class="tabs"></nav>
+      <div id="den-body" class="scroll"></div>
     </section>
 
     <section id="select" class="screen" inert>
@@ -46,30 +69,35 @@
     </section>
 
     <section id="game" class="screen" inert>
+      <button id="toast" hidden></button>
       <header class="bar">
         <button class="round" id="pause" aria-label="Pause"><i class="pause-icon"></i></button>
         <div class="title"><h2 id="title"></h2><small id="subtitle"></small></div>
-        <button class="round" id="map" aria-label="Map"></button>
-        <span class="round ghost" id="map-space"></span>
+        <button class="round" id="build" aria-label="Your boons and skills"></button>
       </header>
       <div class="stats">
         <div id="hearts" aria-label="Health"></div>
         <div class="counters">
-          <span class="counter" id="gems"><i data-icon="gem"></i><b></b></span>
-          <span class="counter" id="keys"><i data-icon="key"></i><b></b></span>
+          <span class="counter" id="keys"><i data-icon="key" data-size="26"></i><b></b></span>
+          <span class="counter" id="gems"><i data-icon="gem" data-size="26"></i><b></b></span>
           <span class="counter" id="turns"><small>turns</small><b></b></span>
         </div>
       </div>
       <div id="stage">
         <canvas id="board" aria-label="Dungeon"></canvas>
-        <button id="toast" hidden></button>
+        <div id="intro" aria-hidden="true"></div>
       </div>
       <footer>
-        <div id="boons"></div>
-        <div class="dock">
-          <div id="items"></div>
+        <div class="gauge">
+          <div id="ember" aria-label="Ember"></div>
+          <div id="combo" hidden></div>
+        </div>
+        <div id="ways" hidden></div>
+        <div class="dock" id="dock">
+          <div id="skills"></div>
           <button class="slot wait" id="wait" aria-label="Wait a turn"><i class="hourglass"></i><small>Wait</small></button>
         </div>
+        <div id="items"></div>
       </footer>
     </section>
   </main>

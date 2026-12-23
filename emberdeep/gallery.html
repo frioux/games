@@ -26,6 +26,8 @@
   <main></main>
   <script type="module">
     import { BIOMES, createArt } from './art.js';
+    import { AFFIXES, BOONS, FOES, GATES, HEROES, SKILLS } from './content.js';
+    import { ITEM_PAINT, OVERLAYS } from './things.js';
 
     // ?only=scenes|tiles|entities|items shows one section
     const only = new URLSearchParams(location.search).get('only');
@@ -58,32 +60,51 @@
 
     // ---------- scenes ----------
     // # wall, T torch, C cracked, D door, L locked, S stairs, ^ spikes, O pit, . floor
+    // items: [kind, x, y]; mobs: [kind, x, y, opts] where `over` is an overlay worn by the mob
     const scenes = [
       {
         biome: 'crypt',
         map: ['#########', '##T###T##', '#.....#S#', '#.....L.#', '#..^^.#.#', '##D####.#', '#.......#', '#.OO....#', '#.OO..###', '#.....C.#', '#########'],
-        items: [['gem', 1, 2], ['gem', 2, 2], ['chest', 5, 2], ['key', 1, 6], ['shrine', 5, 9], ['heart', 7, 6]],
-        mobs: [['skeleton', 4, 3, { facing: 'left' }], ['bat', 6, 6, {}], ['archer', 5, 7, { pose: 'aiming', facing: 'left' }], ['slime', 7, 9, {}]],
-        hero: [2, 7],
-        threats: [[2, 6], [2, 7], [3, 7]],
+        items: [['gem', 1, 2], ['gem', 2, 2], ['chest', 5, 2], ['barrel', 1, 3], ['barrel', 2, 3], ['key', 1, 6], ['brazier', 1, 9], ['shrine', 5, 9], ['heart', 7, 6]],
+        floor: [['oil', 2, 2], ['oil', 3, 2], ['oil', 3, 3], ['fire', 7, 4], ['fire', 7, 3]],
+        mobs: [
+          ['bonecaller', 4, 2, { pose: 'attack' }], ['shield', 4, 3, { facing: 'left' }], ['bones', 5, 3, { facing: 'left' }],
+          ['skeleton', 5, 6, { facing: 'left', over: 'ward' }], ['hexer', 7, 7, { pose: 'attack', facing: 'left' }],
+          ['bat', 2, 6, {}], ['archer', 7, 6, { pose: 'aiming', facing: 'left' }], ['slime', 3, 9, { over: 'burning' }],
+        ],
+        hero: [4, 7],
+        threats: [[3, 7], [4, 7], [5, 7]],
       },
       {
         biome: 'cavern',
         map: ['#########', '###T#####', '##....###', '#.....S##', '#..O....#', '#..OO..##', '##.....##', '#...#^..#', '#.#.....#', '#....C#.#', '#########'],
-        items: [['potion', 2, 2], ['gem', 1, 4], ['frost', 6, 6], ['chest', 1, 9], ['bomb', 7, 8]],
-        mobs: [['wisp', 5, 2, {}], ['slime', 6, 4, { pose: 'attack' }], ['spark', 2, 7, { pose: 'lit' }], ['ram', 6, 8, { pose: 'charging', facing: 'left' }], ['mimic', 3, 9, {}]],
+        items: [['potion', 2, 2], ['barrel', 4, 2], ['gem', 1, 4], ['frost', 6, 6], ['decoy', 1, 8], ['chest', 1, 9], ['bomb', 7, 8]],
+        floor: [['oil', 4, 4], ['oil', 5, 4], ['oil', 5, 5], ['oil', 6, 5], ['fire', 1, 7], ['fire', 2, 7]],
+        mobs: [
+          ['wisp', 5, 2, {}], ['imp', 1, 3, { pose: 'attack' }], ['slime', 3, 3, { aura: '#ff4f7a' }], ['beetle', 6, 4, { facing: 'left' }],
+          ['mole', 2, 5, { pose: 'dug' }], ['spark', 3, 7, { pose: 'lit' }], ['ram', 6, 8, { pose: 'charging', facing: 'left' }],
+          ['mimic', 3, 9, {}], ['slimelet', 7, 7, {}],
+        ],
         hero: [3, 6],
         threats: [[3, 8], [4, 8], [5, 8]],
       },
       {
         biome: 'ember',
         map: ['#########', '#T##S##T#', '#.......#', '#.O...O.#', '#.......#', '#.......#', '###.D.###', '#...^...#', '#.#...#.#', '#...#...#', '#########'],
-        items: [['heart', 1, 2], ['knife', 7, 5], ['blink', 1, 7], ['gem', 7, 9], ['chest', 7, 2]],
-        mobs: [['king', 4, 3, {}], ['ram', 1, 5, { pose: 'stunned' }], ['mimic', 7, 7, { pose: 'disguised' }], ['skeleton', 6, 4, { pose: 'attack', facing: 'left' }]],
+        items: [['heart', 1, 2], ['brazier', 3, 2], ['brazier', 5, 2], ['chest', 7, 2], ['knife', 7, 5], ['blink', 1, 7], ['barrel', 7, 8], ['gem', 7, 9]],
+        floor: [['fire', 5, 7], ['fire', 6, 7], ['oil', 1, 8], ['oil', 1, 9], ['oil', 2, 9]],
+        mobs: [
+          ['king', 4, 3, {}], ['brute', 1, 4, { pose: 'attack', aura: '#b46aff' }], ['ram', 7, 4, { pose: 'stunned', facing: 'left' }],
+          ['skeleton', 6, 5, { pose: 'attack', facing: 'left', over: 'burning' }], ['mimic', 7, 7, { pose: 'disguised' }],
+        ],
         hero: [3, 5],
         threats: [[3, 4], [4, 4], [5, 4], [4, 5]],
       },
     ];
+
+    // overlay frames (or, for oil, looks) and how fast they play
+    const FRAMES = { fire: 6, oil: 4, ward: 4, burning: 6 };
+    const frameOf = (kind, t, seed = 0) => (kind === 'oil' ? seed : Math.floor(t * (kind === 'ward' ? 6 : 10) + seed)) % FRAMES[kind];
 
     const solid = (ch) => ch === '#' || ch === 'T' || ch === 'C';
     const kinds = { '#': 'wall', T: 'torch', C: 'cracked', D: 'door', L: 'locked', S: 'stairs', '^': 'spikes', O: 'pit', '.': 'floor' };
@@ -107,10 +128,17 @@
             art.tile(ctx, kinds[ch], x * S, y * S, S, { biome, variant: hash(x, y), walls, state, t });
           }
         }
+        const over = (kind, x, y) => art.overlay(ctx, kind, x * S, y * S, S, frameOf(kind, t, x + y));
+        for (const [kind, x, y] of scene.floor) if (kind === 'oil') over(kind, x, y);
         for (const [x, y] of scene.threats) art.threat(ctx, x * S, y * S, S, t);
         for (let y = 0; y < rows; y++) {
+          for (const [kind, x, fy] of scene.floor) if (fy === y && kind !== 'oil') over(kind, x, y);
           for (const [kind, x, iy] of scene.items) if (iy === y) art.item(ctx, kind, x * S, y * S, S, { t, seed: x });
-          for (const [kind, x, my, opts] of scene.mobs) if (my === y) art.entity(ctx, kind, x * S, y * S, S, { t, seed: x, ...opts });
+          for (const [kind, x, my, opts] of scene.mobs) {
+            if (my !== y) continue;
+            art.entity(ctx, kind, x * S, y * S, S, { t, seed: x, ...opts });
+            if (opts.over) over(opts.over, x, y);
+          }
           if (hero[1] === y) art.entity(ctx, 'hero', hero[0] * S, y * S, S, { t });
         }
 
@@ -128,6 +156,8 @@
         }
         ctx.drawImage(lightMap, -S, -S, (cols + 2) * S, (rows + 2) * S);
         art.glow(ctx, (hero[0] + 0.5) * S, (hero[1] + 0.5) * S, S * 3.6, t);
+        for (const [kind, x, y] of scene.floor) if (kind === 'fire') art.glow(ctx, (x + 0.5) * S, (y + 0.6) * S, S * 1.4, t + x, '#ff7a1f', 0.8);
+        for (const [kind, x, y] of scene.items) if (kind === 'brazier') art.glow(ctx, (x + 0.5) * S, (y + 0.4) * S, S * 2, t + x, '#ff8a2a');
         map.forEach((row, y) => [...row].forEach((ch, x) => {
           if (ch === 'T') art.glow(ctx, (x + 0.5) * S, (y + 0.9) * S, S * 1.9, t + x, '#ff8a2a', 0.9);
           if (ch === 'S') art.glow(ctx, (x + 0.5) * S, (y + 0.5) * S, S * 1.4, t, '#ffb52e', 1.3);
@@ -167,27 +197,43 @@
       });
     }
 
+    // ---------- overlays ----------
+    const overlays = section('tiles', 'Overlays: animated, then each frame');
+    for (const kind of Object.keys(OVERLAYS)) {
+      const cell = (label, frame) => figure(overlays, label, 80, 96, (ctx, t) => {
+        ctx.clearRect(0, 0, 80, 96);
+        art.tile(ctx, 'floor', 0, 16, 80, { biome: 'crypt' });
+        art.overlay(ctx, kind, 0, 16, 80, frame(t));
+      });
+      // oil does not move: its frames are four looks
+      if (kind !== 'oil') cell(kind, (t) => frameOf(kind, t));
+      for (let i = 0; i < FRAMES[kind]; i++) cell(`${kind} ${i}`, () => i);
+    }
+
     // ---------- entities ----------
+    // every kind has idle and attack; these have other poses
     const poses = {
-      hero: ['idle', 'attack', 'hurt'],
-      slime: ['idle', 'attack'],
-      bat: ['idle', 'attack'],
-      skeleton: ['idle', 'attack'],
       archer: ['idle', 'aiming'],
       ram: ['idle', 'charging', 'stunned'],
       wisp: ['idle'],
       spark: ['idle', 'lit'],
       mimic: ['disguised', 'idle', 'attack'],
-      king: ['idle', 'attack'],
+      mole: ['idle', 'attack', 'dug'],
     };
+    for (const id of Object.keys(HEROES)) poses[id] = ['idle', 'attack', 'hurt'];
+    for (const [id, foe] of Object.entries(FOES)) if (foe.heavy) poses[id] = ['idle', 'attack', 'stunned'];
     for (const size of [96, 44]) {
       const row = section('entities', `Entities at ${size}px`);
-      for (const [kind, list] of Object.entries(poses)) {
-        const extra = [...list.map((pose) => [pose, { pose }])];
-        extra.push(['left', { facing: 'left', pose: list.at(-1) }], ['frozen', { frozen: true, pose: list[0] }], ['flash', { flash: true, pose: list[0] }]);
-        for (const [label, opts] of extra) {
-          const w = kind === 'king' ? size * 2 : size * 1.4;
-          const h = kind === 'king' ? size * 2 : size * 1.4;
+      for (const kind of [...Object.keys(HEROES), ...Object.keys(FOES)]) {
+        const list = poses[kind] ?? ['idle', 'attack'];
+        const variants = list.map((pose) => [pose, { pose }]);
+        variants.push(['left', { facing: 'left', pose: list.at(-1) }], ['frozen', { frozen: true, pose: list[0] }], ['flash', { flash: true, pose: list[0] }]);
+        if (FOES[kind]) variants.push(['aura', { aura: '#ff4f7a', pose: list[0] }]);
+        // the brute and the rulers overdraw their tile by much
+        const big = FOES[kind]?.heavy;
+        const w = size * (big ? 2.2 : 1.4);
+        const h = size * (big ? 1.9 : 1.4);
+        for (const [label, opts] of variants) {
           figure(row, `${kind} ${label}`, w, h, (ctx, t) => {
             ctx.fillStyle = BIOMES.crypt.floor;
             ctx.fillRect(0, 0, w, h);
@@ -198,24 +244,28 @@
     }
 
     // ---------- items and icons ----------
-    const items = [['gem'], ['heart'], ['key'], ['chest'], ['chest', 'open'], ['shrine'], ['shrine', 'spent'], ['potion'], ['bomb'], ['knife'], ['blink'], ['frost'], ['nonsense']];
+    const states = { chest: ['closed', 'open'], cursed: ['closed', 'open'], shrine: ['lit', 'spent'] };
     for (const size of [96, 40]) {
       const row = section('items', `Items at ${size}px`);
-      for (const [kind, state] of items) {
-        figure(row, state ? `${kind} ${state}` : kind, size, size, (ctx, t) => {
-          ctx.fillStyle = BIOMES.crypt.floor;
-          ctx.fillRect(0, 0, size, size);
-          art.item(ctx, kind, 0, 0, size, { t, state });
-        });
+      for (const kind of [...Object.keys(ITEM_PAINT), 'nonsense']) {
+        for (const state of states[kind] ?? ['']) {
+          figure(row, `${kind} ${state}`, size, size, (ctx, t) => {
+            ctx.fillStyle = BIOMES.crypt.floor;
+            ctx.fillRect(0, 0, size, size);
+            art.item(ctx, kind, 0, 0, size, { t, state });
+          });
+        }
       }
     }
-    const boons = ['hearty', 'edge', 'thorns', 'leech', 'bright', 'aegis', 'lunge', 'cleave', 'bombbag', 'magnet', 'phoenix', 'quick'];
-    for (const size of [96, 56, 40]) {
-      const row = section('items', `Icons at ${size}px`);
-      for (const kind of [...boons, ...items.filter(([, state]) => !state).map(([k]) => k), 'hero', 'king']) {
-        const fig = document.createElement('figure');
-        fig.append(art.icon(kind, size), kind);
-        row.append(fig);
+    const icons = { Boons: BOONS, Skills: SKILLS, Gates: GATES, Affixes: AFFIXES, Items: ITEM_PAINT, Heroes: HEROES, Foes: FOES };
+    for (const [title, table] of Object.entries(icons)) {
+      for (const size of [56, 40]) {
+        const row = section('items', `${title}: icons at ${size}px`);
+        for (const kind of Object.keys(table)) {
+          const fig = document.createElement('figure');
+          fig.append(art.icon(kind, size), kind);
+          row.append(fig);
+        }
       }
     }
 

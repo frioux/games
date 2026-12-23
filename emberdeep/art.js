@@ -15,24 +15,33 @@
 //            to the left get its shadow.
 //   state:   door: 'closed' (default) | 'open';  spikes: 'down' (default) | 'warn' | 'up'
 //
-// art.entity(ctx, kind, x, y, size, { t, facing, pose, flash, frozen, alpha, seed })
-//   kind:    hero | slime | bat | skeleton | archer | ram | wisp | spark | mimic | king
+// art.entity(ctx, kind, x, y, size, { t, facing, pose, flash, frozen, alpha, seed, aura })
+//   heroes:  hero (or keeper) | wick | ash | magpie | hollow;  poses 'idle' 'attack' 'hurt'
+//   foes:    slime | slimelet | bat | skeleton | bones | archer | ram | wisp | spark | mimic |
+//            shield | mole | beetle | imp | hexer | bonecaller | brute
+//   rulers:  queen | gaoler | moth | king (drawn larger than a tile, as is the brute)
 //   facing:  'right' (default) | 'left'
-//   pose:    hero 'idle' 'attack' 'hurt';  slime, bat, skeleton, king 'idle' 'attack';
+//   pose:    every foe and ruler has 'idle', and 'attack' where its blow is telegraphed, except:
 //            archer 'idle' 'aiming';  ram 'idle' 'charging' 'stunned';  wisp 'idle';
-//            spark 'idle' 'lit';  mimic 'disguised' 'idle' 'attack'
+//            spark 'idle' 'lit';  mimic 'disguised' 'idle' 'attack';  mole also 'dug';
+//            brute and the rulers also 'stunned'.
+//            'stunned' circles stars over any kind; a pose a kind lacks draws as idle.
 //   flash:   white silhouette.  frozen: stops moving and ices over.
 //   seed:    any number, so that two mobs of a kind do not bob in step.
-//   Sprites overdraw the tile (king by much), so draw rows from top to bottom.
+//   aura:    '#rrggbb', a pulsing ring of that colour under the feet (for elites).
+//   Sprites overdraw the tile (rulers by much), so draw rows from top to bottom.
 //
 // art.item(ctx, kind, x, y, size, { t, state, seed })
-//   kind:    gem | heart | key | chest | shrine | potion | bomb | knife | blink | frost
-//   state:   chest: 'closed' (default) | 'open';  shrine: 'lit' (default) | 'spent'
+//   kind:    gem | heart | key | hoard | ember | doom | potion | bomb | knife | blink | frost, which float, and
+//            chest | cursed | shrine | barrel | brazier | decoy, which stand on the floor
+//   state:   chest and cursed: 'closed' (default) | 'open';  shrine: 'lit' (default) | 'spent'
+//
+// art.overlay(ctx, kind, x, y, size, frame)      fire (frames 0-5) | oil (looks 0-3) | ward (0-3) | burning (0-5)
 //
 // art.threat(ctx, x, y, size, t)                 telegraphed-attack warning over a tile
 // art.glow(ctx, cx, cy, radius, t, color, power) flickering additive light
-// art.icon(kind, sizePx)                         new <canvas> of an item, mob or boon
-//   boons:   hearty edge thorns leech bright aegis lunge cleave bombbag magnet phoenix quick
+// art.icon(kind, sizePx)                         new <canvas> of an item, hero, foe or boon
+//   Also every boon, skill, exit gate and affix id in content.js.
 //
 // Unknown kinds draw a magenta placeholder.
 
@@ -60,781 +69,12 @@ export const BIOMES = {
   },
 };
 
-const INK = '#170c24';
-const TAU = Math.PI * 2;
-
-// ---------------------------------------------------------------- path and paint helpers
-
-function path(build) {
-  const p = new Path2D();
-  build(p);
-  return p;
-}
-const oval = (cx, cy, rx, ry = rx, rot = 0) => path((p) => p.ellipse(cx, cy, rx, ry, rot, 0, TAU));
-const box = (x, y, w, h, r = 0) =>
-  path((p) => {
-    p.moveTo(x + r, y);
-    p.arcTo(x + w, y, x + w, y + h, r);
-    p.arcTo(x + w, y + h, x, y + h, r);
-    p.arcTo(x, y + h, x, y, r);
-    p.arcTo(x, y, x + w, y, r);
-    p.closePath();
-  });
-const poly = (...n) =>
-  path((p) => {
-    p.moveTo(n[0], n[1]);
-    for (let i = 2; i < n.length; i += 2) p.lineTo(n[i], n[i + 1]);
-    p.closePath();
-  });
-const svg = (d) => new Path2D(d);
-
-function fill(c, p, style) {
-  c.fillStyle = style;
-  c.fill(p);
-}
-function line(c, p, style, width) {
-  c.strokeStyle = style;
-  c.lineWidth = width;
-  c.lineCap = c.lineJoin = 'round';
-  c.stroke(p);
-}
-function linear(c, x0, y0, x1, y1, ...colors) {
-  const g = c.createLinearGradient(x0, y0, x1, y1);
-  colors.forEach((col, i) => g.addColorStop(i / (colors.length - 1), col));
-  return g;
-}
-function radial(c, cx, cy, r, ...colors) {
-  const g = c.createRadialGradient(cx, cy, 0, cx, cy, r);
-  colors.forEach((col, i) => g.addColorStop(i / (colors.length - 1), col));
-  return g;
-}
-/** A rounded form lit from the upper left, with a soft inner edge. */
-function form(c, p, [light, base, dark], cx, cy, r, stroke = 2.4) {
-  const g = c.createRadialGradient(cx - r * 0.35, cy - r * 0.45, r * 0.05, cx, cy, r * 1.25);
-  g.addColorStop(0, light);
-  g.addColorStop(0.5, base);
-  g.addColorStop(1, dark);
-  fill(c, p, g);
-  if (stroke) line(c, p, INK, stroke);
-}
-function gloss(c, cx, cy, rx, ry, alpha = 0.55, rot = -0.5) {
-  fill(c, oval(cx, cy, rx, ry, rot), `rgba(255,255,255,${alpha})`);
-}
-function eye(c, cx, cy, rx, ry = rx * 1.25) {
-  fill(c, oval(cx, cy, rx, ry), INK);
-  fill(c, oval(cx + rx * 0.3, cy - ry * 0.38, rx * 0.42), '#fff');
-  fill(c, oval(cx - rx * 0.35, cy + ry * 0.4, rx * 0.18), 'rgba(255,255,255,0.8)');
-}
-function glowDot(c, cx, cy, r, color) {
-  fill(c, oval(cx, cy, r), radial(c, cx, cy, r, color, color + '00'));
-}
-function star(cx, cy, outer, inner, points = 4, rot = -Math.PI / 2) {
-  const n = [];
-  for (let i = 0; i < points * 2; i++) {
-    const a = rot + (i * Math.PI) / points;
-    const r = i % 2 ? inner : outer;
-    n.push(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
-  }
-  return poly(...n);
-}
-/** Animation frame number; safe for the slightly negative t of a first rAF callback. */
-const cycle = (v, n) => ((Math.floor(v) % n) + n) % n;
-function rng(seed) {
-  let s = (seed * 2654435761) >>> 0 || 1;
-  return () => {
-    s ^= s << 13;
-    s ^= s >>> 17;
-    s ^= s << 5;
-    s >>>= 0;
-    return s / 4294967296;
-  };
-}
-
-// ---------------------------------------------------------------- hero
-
-const HOOD = ['#ff8f6b', '#e0475a', '#8a1d4c'];
-const BRASS = ['#ffe9a3', '#e2a83a', '#8a5418'];
-
-function lantern(c, x, y) {
-  line(c, svg(`M${x - 6} ${y - 11}Q${x} ${y - 23} ${x + 6} ${y - 11}`), INK, 6);
-  line(c, svg(`M${x - 6} ${y - 11}Q${x} ${y - 23} ${x + 6} ${y - 11}`), '#e2a83a', 2.8);
-  form(c, box(x - 11, y - 7, 22, 22, 7), ['#ffffff', '#ffe27a', '#ff9b22'], x + 3, y + 7, 14);
-  fill(c, svg(`M${x} ${y - 3}C${x + 7} ${y + 4} ${x + 5} ${y + 11} ${x} ${y + 11}C${x - 5} ${y + 11} ${x - 7} ${y + 4} ${x} ${y - 3}Z`), '#fffbe0');
-  form(c, box(x - 13, y - 13, 26, 8, 3), BRASS, x, y - 9, 14, 2);
-  form(c, box(x - 12, y + 13, 24, 7, 3), BRASS, x, y + 16, 13, 2);
-}
-
-function paintHero(c, pose) {
-  const hurt = pose === 'hurt';
-  const attack = pose === 'attack';
-  // boots
-  for (const bx of [37, 58]) form(c, oval(bx, 89, 10, 6.5), ['#9a6a55', '#5e3a3c', '#341d2b'], bx, 89, 10);
-  // cloak
-  form(c, svg('M31 54C24 66 17 78 17 86C28 93 40 89 48 91C58 93 72 92 80 86C79 74 73 62 66 54Z'), HOOD, 46, 68, 34);
-  line(c, svg('M36 68Q34 78 29 86'), 'rgba(70,8,40,0.45)', 3);
-  line(c, svg('M57 70Q59 80 64 87'), 'rgba(70,8,40,0.45)', 3);
-  fill(c, svg('M42 62Q50 76 52 90L43 90Q45 76 42 62Z'), 'rgba(255,190,120,0.28)');
-  // hood with its floppy tip
-  form(c, svg('M22 46C18 22 33 9 51 9C70 9 82 24 80 43C79 58 68 67 50 67C35 67 24 60 22 49C16 50 9 46 5 38C13 41 18 38 22 34Z'), HOOD, 49, 36, 34);
-  line(c, svg('M29 28Q38 14 55 14'), 'rgba(255,205,170,0.65)', 3.2);
-  // face
-  fill(c, oval(56, 43, 21, 19.5), '#3b0f30');
-  form(c, oval(57, 46, 18, 16), ['#fff0dc', '#ffd2ae', '#d98a80'], 58, 46, 20, 0);
-  fill(c, svg('M38 40Q43 24 60 24Q73 25 76 40Q64 32 53 35Q44 37 38 40Z'), '#3b0f30');
-  if (hurt) {
-    line(c, svg('M47 42l7 4l-7 4M73 42l-7 4l7 4'), INK, 3);
-    line(c, svg('M55 57q4 -5 8 0'), INK, 2.6);
-  } else {
-    eye(c, 50.5, 45, 4.2, 5.6);
-    eye(c, 67, 45, 4.2, 5.6);
-    if (attack) line(c, svg('M45 37l9 3M73 37l-9 3'), INK, 2.6);
-    line(c, svg(attack ? 'M55 55h8' : 'M56 54q3 3.4 7 0'), INK, 2.4);
-  }
-  fill(c, oval(44, 52, 4, 2.6), 'rgba(255,90,110,0.55)');
-  fill(c, oval(73, 52, 3, 2.4), 'rgba(255,90,110,0.55)');
-  // arm and lantern
-  const lx = attack ? 86 : 82;
-  const ly = attack ? 45 : 67;
-  line(c, svg(`M60 66Q70 74 ${lx - 4} ${ly - 16}`), INK, 13);
-  line(c, svg(`M60 66Q70 74 ${lx - 4} ${ly - 16}`), '#d23f57', 8.5);
-  lantern(c, lx, ly);
-  form(c, oval(lx - 4, ly - 14, 6, 6), ['#fff0dc', '#ffd2ae', '#d98a80'], lx - 4, ly - 14, 7);
-}
-
-// ---------------------------------------------------------------- mobs
-
-function paintSlime(c, pose) {
-  const attack = pose === 'attack';
-  const body = svg(
-    attack
-      ? 'M14 88C8 62 22 16 52 16C82 16 92 62 86 88Q76 95 68 90Q58 96 50 90Q40 96 32 90Q22 95 14 88Z'
-      : 'M9 85C7 60 24 30 50 30C76 30 93 60 91 85Q88 94 74 91Q62 96 50 92Q36 96 25 91Q11 94 9 85Z',
-  );
-  form(c, body, ['#efff9a', '#76dd4b', '#1d8a50'], 50, 62, 44);
-  c.save();
-  c.clip(body);
-  fill(c, oval(50, 96, 34, 16), 'rgba(235,255,140,0.45)');
-  c.restore();
-  gloss(c, 30, attack ? 34 : 45, 11, 6, 0.75, -0.7);
-  gloss(c, 22, attack ? 49 : 59, 3.5, 3, 0.7);
-  fill(c, oval(75, 76, 4), 'rgba(240,255,190,0.55)');
-  fill(c, oval(68, 83, 2.4), 'rgba(240,255,190,0.55)');
-  const y = attack ? 48 : 63;
-  eye(c, 42, y, 6, 7.5);
-  eye(c, 66, y, 6, 7.5);
-  if (attack) {
-    fill(c, oval(54, y + 19, 10, 12), INK);
-    fill(c, oval(54, y + 25, 6, 4.5), '#ff7d8f');
-  } else {
-    line(c, svg(`M49 ${y + 10}q5 6 11 0`), INK, 3);
-  }
-  fill(c, oval(33, y + 10, 5, 3), 'rgba(255,110,130,0.5)');
-  fill(c, oval(76, y + 10, 5, 3), 'rgba(255,110,130,0.5)');
-}
-
-const BAT = ['#d6a8ff', '#8f5bd6', '#47267f'];
-
-function paintBat(c, pose, frame) {
-  const lift = [-19, -5, 15, -5][frame];
-  for (const s of [-1, 1]) {
-    c.save();
-    c.translate(50 + s * 15, 50);
-    c.scale(s, 1);
-    const tip = lift * 1.15;
-    const wing = svg(
-      `M0 -4C10 ${-20 + tip * 0.5} 28 ${-22 + tip} 43 ${-8 + tip}` +
-        `Q34 ${-4 + tip * 0.8} 34 ${10 + tip * 0.7}Q25 ${2 + tip * 0.5} 20 ${16 + tip * 0.4}Q13 ${8 + tip * 0.2} 2 12Z`,
-    );
-    form(c, wing, ['#b98af0', '#7343b8', '#3b1d6b'], 18, tip * 0.5, 30);
-    line(c, svg(`M2 0Q18 ${-12 + tip * 0.6} 40 ${-8 + tip}M8 0Q22 ${-2 + tip * 0.5} 33 ${9 + tip * 0.7}`), 'rgba(40,12,80,0.5)', 2);
-    c.restore();
-  }
-  for (const s of [-1, 1]) {
-    form(c, poly(50 + s * 6, 34, 50 + s * 23, 12, 50 + s * 24, 42), BAT, 50 + s * 15, 28, 16);
-    fill(c, poly(50 + s * 12, 33, 50 + s * 20, 21, 50 + s * 20, 37), '#ff9ec4');
-  }
-  form(c, oval(50, 51, 23, 22), BAT, 50, 51, 26);
-  gloss(c, 40, 38, 7, 3.5, 0.45);
-  for (const s of [-1, 1]) {
-    fill(c, oval(50 + s * 10, 48, 7.5, 8), '#fff27a');
-    fill(c, oval(50 + s * 9, 49, 3.4, 5.5), INK);
-    fill(c, oval(50 + s * 9 + 1.5, 46, 1.8), '#fff');
-    line(c, svg(`M${50 + s * 18} 37L${50 + s * 4} 42`), INK, 3.4);
-  }
-  const open = pose === 'attack';
-  fill(c, svg(open ? 'M40 60Q50 59 60 60Q57 73 50 73Q43 73 40 60Z' : 'M42 61Q50 67 58 61Q50 64 42 61Z'), INK);
-  fill(c, poly(43, 61, 49, 62, 46, 68), '#fff');
-  fill(c, poly(51, 62, 57, 61, 54, 68), '#fff');
-  for (const s of [-1, 1]) form(c, oval(50 + s * 8, 73, 4.5, 3.5), BAT, 50 + s * 8, 73, 5, 2);
-}
-
-const BONE = ['#fffdf0', '#e9dfc4', '#9d8a86'];
-
-function paintSkeleton(c, pose) {
-  const attack = pose === 'attack';
-  for (const bx of [39, 59]) {
-    line(c, svg(`M${bx} 74V88`), INK, 11);
-    line(c, svg(`M${bx} 74V88`), BONE[1], 6.5);
-    form(c, oval(bx + 2, 89, 8, 5), BONE, bx, 89, 9);
-  }
-  // ribs
-  form(c, box(33, 57, 33, 21, 9), ['#6b5270', '#453050', '#2a1a38'], 49, 66, 20);
-  line(c, svg('M49 60V78M38 63q11 5 22 0M39 70q10 5 20 0'), BONE[1], 4.2);
-  // skull
-  form(c, svg('M22 34C22 16 35 7 50 7C66 7 78 17 78 34C78 43 74 48 69 50L68 57Q68 62 62 62H40Q34 62 34 57L32 50C26 47 22 42 22 34Z'), BONE, 50, 32, 34);
-  gloss(c, 37, 18, 8, 4.5, 0.85);
-  for (const x of [41, 64]) {
-    fill(c, oval(x, 37, 8.5, 9.5), '#2c1431');
-    glowDot(c, x + 1, 38, 7, '#ffab33');
-    fill(c, oval(x + 1, 38, 3), '#fff2b0');
-  }
-  if (attack) line(c, svg('M31 25L48 30M73 25L57 30'), INK, 3.6);
-  fill(c, poly(53, 46, 49, 52, 57, 52), '#4a2c44');
-  line(c, svg('M42 56H62M47 53v8M54 53v8'), INK, 2);
-  line(c, svg('M68 14l-5 8l5 4'), '#9d8a86', 2.4);
-  // round shield
-  form(c, oval(27, 70, 14, 15), ['#c99968', '#8d5c3f', '#4d2b2b'], 27, 70, 17);
-  line(c, oval(27, 70, 9.5, 10.5), '#c9cfe0', 3);
-  form(c, oval(27, 70, 4), ['#fff', '#b9c2d8', '#636b8c'], 27, 70, 5, 1.5);
-  // sword
-  c.save();
-  c.translate(74, 68);
-  c.rotate(attack ? 0.85 : 0.2);
-  form(c, poly(-5, -8, -5, -36, 0, -45, 5, -36, 5, -8), ['#ffffff', '#b9c6df', '#69739a'], 0, -26, 22);
-  line(c, svg('M0 -38V-12'), 'rgba(90,100,140,0.6)', 1.6);
-  fill(c, oval(2, -21, 2, 3), '#a5683f');
-  form(c, box(-11, -10, 22, 7, 3), BRASS, 0, -7, 12, 2);
-  form(c, box(-3.5, -4, 7, 14, 3), ['#a9714e', '#74452f', '#43231f'], 0, 3, 9, 2);
-  c.restore();
-  form(c, oval(74, 68, 6), BONE, 74, 68, 7);
-}
-
-const GOBLIN = ['#e8f58a', '#9fc443', '#4f7230'];
-const LEATHER = ['#c58a58', '#8a5234', '#4c2829'];
-
-function paintArcher(c, pose) {
-  const aiming = pose === 'aiming';
-  for (const bx of [36, 56]) form(c, oval(bx, 89, 9.5, 6), LEATHER, bx, 89, 10);
-  // quiver
-  c.save();
-  c.translate(25, 58);
-  c.rotate(-0.45);
-  for (const x of [-4, 3]) {
-    line(c, svg(`M${x} -12V-28`), '#e9d3a0', 2.5);
-    form(c, poly(x - 4.5, -25, x, -33, x + 4.5, -25, x, -28), ['#ff9b8a', '#e0475a', '#8a1d4c'], x, -28, 6, 1.6);
-  }
-  form(c, box(-9, -16, 18, 36, 6), LEATHER, 0, 0, 20);
-  c.restore();
-  form(c, svg('M32 58Q28 76 27 83Q48 91 68 83Q66 68 62 58Z'), LEATHER, 46, 70, 24);
-  line(c, svg('M30 77Q48 83 66 77'), '#e2a83a', 4);
-  // ears, head, cap
-  form(c, svg('M28 40Q12 36 3 22Q22 22 34 31Z'), GOBLIN, 20, 29, 18);
-  form(c, svg('M70 40Q88 36 96 24Q78 21 66 31Z'), GOBLIN, 80, 29, 18);
-  form(c, oval(50, 40, 23, 22), GOBLIN, 50, 40, 27);
-  form(c, svg('M26 36C25 15 39 9 51 10Q60 2 72 6Q64 10 66 16C74 21 76 29 74 36Q51 23 26 36Z'), ['#b98a62', '#7a4a3c', '#43233a'], 50, 20, 25);
-  if (aiming) {
-    fill(c, oval(43, 42, 6, 7), '#fff6b0');
-    eye(c, 45, 43, 3, 4);
-    line(c, svg('M55 43q6 -4 12 0'), INK, 3.2);
-  } else {
-    for (const x of [44, 62]) {
-      fill(c, oval(x, 41, 6.2, 7), '#fff6b0');
-      eye(c, x + 1, 42, 3.4, 4.6);
-    }
-  }
-  line(c, svg('M36 31L49 36M70 31L58 36'), INK, 3);
-  fill(c, oval(54, 50, 5, 4), '#6f9433');
-  fill(c, svg('M43 54Q53 62 64 53Q54 57 43 54Z'), INK);
-  fill(c, poly(46, 55, 51, 56, 48, 60), '#fff');
-  // bow
-  const limb = svg(aiming ? 'M70 34Q100 62 70 90' : 'M74 36Q94 62 74 88');
-  line(c, limb, INK, 10);
-  line(c, limb, '#c9803f', 5.5);
-  if (aiming) {
-    line(c, svg('M70 34L47 64L70 90'), '#fff4da', 2);
-    line(c, svg('M47 64H92'), INK, 6);
-    line(c, svg('M47 64H92'), '#f0d9a4', 3);
-    form(c, poly(88, 56, 104, 64, 88, 72, 92, 64), ['#fff', '#cfd8ee', '#6b7598'], 94, 64, 10, 2);
-    fill(c, poly(47, 57, 57, 64, 47, 71, 51, 64), '#ff6470');
-    form(c, oval(48, 66, 6.5), GOBLIN, 48, 66, 8);
-  } else {
-    line(c, svg('M74 36V88'), '#fff4da', 1.8);
-    form(c, oval(38, 70, 6), GOBLIN, 38, 70, 7);
-  }
-  form(c, oval(83, 62, 7), GOBLIN, 83, 62, 8);
-}
-
-const HIDE = ['#eeb37a', '#b96f4b', '#673546'];
-const HORN = ['#fffbe2', '#efd49a', '#a9744e'];
-
-function paintRam(c, pose) {
-  const charging = pose === 'charging';
-  const stunned = pose === 'stunned';
-  for (const bx of [24, 41, 62, 77]) form(c, box(bx - 7, 74, 14, 19, 5), ['#8a5a58', '#59333f', '#331b2b'], bx, 82, 11);
-  form(c, oval(46, 62, 37, 27), HIDE, 46, 60, 42);
-  // woolly ruff
-  for (const [x, y, r] of [[24, 45, 11], [38, 38, 13], [55, 37, 13], [69, 45, 11]])
-    form(c, oval(x, y, r), ['#fff0d2', '#e3bd8e', '#9a6a55'], x, y, r + 3, 2);
-  c.save();
-  if (charging) {
-    c.translate(6, 9);
-    c.translate(56, 58);
-    c.rotate(0.16);
-    c.translate(-56, -58);
-  }
-  form(c, svg('M34 46Q58 33 82 46Q86 66 72 82Q58 90 44 82Q30 66 34 46Z'), ['#f6c690', '#c67c52', '#7a3f46'], 58, 62, 30);
-  form(c, oval(58, 77, 16, 11), ['#ffe0c0', '#e6ab8a', '#a5615c'], 58, 77, 18);
-  fill(c, oval(52, 76, 3, 4, 0.4), INK);
-  fill(c, oval(65, 76, 3, 4, -0.4), INK);
-  if (stunned) {
-    for (const x of [47, 70]) {
-      line(c, svg(`M${x - 5} 55l10 10M${x + 5} 55l-10 10`), INK, 3.6);
-    }
-    fill(c, svg('M60 84q8 1 8 9q-7 3 -10 -4Z'), '#ff7d8f');
-  } else {
-    for (const x of [47, 70]) {
-      if (charging) {
-        glowDot(c, x, 60, 11, '#ff3a2a');
-        fill(c, oval(x, 60, 5, 5), '#ffe066');
-        fill(c, oval(x, 61, 2.4, 3.4), INK);
-      } else {
-        eye(c, x, 60, 4.6, 5.6);
-      }
-    }
-    line(c, svg(charging ? 'M39 48L54 56M78 48L63 56' : 'M40 52L53 53M77 52L64 53'), INK, 3.8);
-  }
-  // curled horns
-  for (const s of [-1, 1]) {
-    c.save();
-    c.translate(58, 0);
-    c.scale(s, 1);
-    form(c, svg('M8 44C16 24 46 24 44 50C43 68 24 70 22 56C22 48 31 46 33 54C38 46 32 36 22 40C16 43 14 48 12 52Z'), HORN, 30, 44, 24);
-    line(c, svg('M22 31l4 10M34 32l-2 10M42 43l-9 5M41 58l-8 -5'), 'rgba(140,90,50,0.55)', 2);
-    c.restore();
-  }
-  c.restore();
-  if (charging) {
-    line(c, svg('M-12 52H4M-18 66H2M-10 80H6'), 'rgba(255,240,220,0.8)', 4);
-    for (const [x, y, r] of [[6, 91, 8], [-6, 93, 6]]) fill(c, oval(x, y, r), 'rgba(220,200,190,0.75)');
-  }
-}
-
-function paintWisp(c, pose, frame) {
-  const s = [0, 6, 1, -6][frame];
-  const flame = svg(
-    `M50 ${8 + Math.abs(s) * 0.6}C${54 + s} 22 ${72 + s} 24 ${74} 38Q${82 - s} 32 ${82 - s} 24C${92} 42 ${84} 52 ${83} 58` +
-      `C${82} 76 ${68} 84 ${52} 84Q${40} ${86} ${30 - s} ${94}Q${34} 82 ${28} 76C${18} 68 ${14} 52 ${22 + s} 34` +
-      `Q${23} 42 ${31} 43C${32} 28 ${48 - s} 24 50 ${8 + Math.abs(s) * 0.6}Z`,
-  );
-  c.globalAlpha = 0.85;
-  form(c, flame, ['#ffffff', '#79e4ff', '#4a58d8'], 52, 58, 40, 0);
-  c.globalAlpha = 1;
-  line(c, flame, 'rgba(215,250,255,0.9)', 2.4);
-  fill(c, oval(52, 57, 24, 22), radial(c, 52, 57, 26, '#ffffff', 'rgba(230,252,255,0.85)', 'rgba(190,240,255,0)'));
-  fill(c, oval(43, 55, 5.5, 8), '#1d1a5c');
-  fill(c, oval(63, 55, 5.5, 8), '#1d1a5c');
-  fill(c, oval(45, 52, 2), '#fff');
-  fill(c, oval(65, 52, 2), '#fff');
-  fill(c, oval(53, 68, 4, 5), '#1d1a5c');
-}
-
-function paintSpark(c, pose, frame) {
-  const lit = pose === 'lit';
-  for (const bx of [36, 64]) form(c, oval(bx, 89, 11, 7), ['#ffc46b', '#e3742f', '#8a3324'], bx, 89, 11);
-  const shell = lit ? ['#ffd0a0', '#e8473d', '#7c1636'] : ['#a7a5e0', '#55518c', '#241f48'];
-  form(c, oval(50, 60, 30, 29), shell, 50, 60, 34);
-  gloss(c, 36, 45, 9, 5.5, 0.65, -0.7);
-  form(c, box(41, 25, 20, 13, 4), ['#e6e8f6', '#999fbd', '#4d5274'], 51, 30, 13);
-  const fuse = svg('M51 27Q50 12 66 13Q73 14 75 8');
-  line(c, fuse, INK, 7);
-  line(c, fuse, '#e9c98a', 3.4);
-  const flare = lit ? (frame ? 17 : 13) : 6;
-  glowDot(c, 76, 7, flare + 5, '#ffb02e');
-  fill(c, star(76, 7, flare, flare * 0.4, lit ? 6 : 4, frame * 0.5), lit ? '#ffe35c' : '#ffc04d');
-  fill(c, oval(76, 7, flare * 0.3), '#fff');
-  for (const x of [42, 63]) {
-    fill(c, oval(x, 58, 8, 9), '#fff');
-    fill(c, oval(x + 1, lit ? 58 : 60, lit ? 3 : 4.6, lit ? 3.6 : 5.8), INK);
-    fill(c, oval(x + 2.6, 57, 1.7), '#fff');
-  }
-  if (lit) {
-    fill(c, oval(53, 76, 9, 7), INK);
-    line(c, svg('M32 46l15 4M73 46l-15 4'), INK, 3.6);
-  } else {
-    line(c, svg('M46 73q7 5 14 0'), INK, 3);
-  }
-}
-
-const WOOD = ['#d9925a', '#9a5537', '#552a2b'];
-
-function chestBands(c, y, h) {
-  for (const x of [22, 70]) form(c, box(x, y, 9, h, 2), BRASS, x + 4, y + h / 2, h, 2);
-}
-
-function chestBase(c) {
-  form(c, box(14, 56, 72, 33, 7), WOOD, 50, 66, 46);
-  line(c, svg('M17 72H83'), 'rgba(60,20,25,0.55)', 2.5);
-  chestBands(c, 56, 33);
-  form(c, box(13, 54, 74, 8, 3), BRASS, 50, 57, 40, 2);
-}
-
-function chestLid(c) {
-  form(c, svg('M14 56V45C14 27 30 24 50 24C70 24 86 27 86 45V56Q86 58 84 58H16Q14 58 14 56Z'), WOOD, 50, 40, 44);
-  line(c, svg('M17 41Q50 33 83 41'), 'rgba(60,20,25,0.55)', 2.5);
-  for (const x of [22, 70]) form(c, svg(`M${x} 57V${x < 50 ? 29 : 27}q4 -2 9 0V57Z`), BRASS, x + 4, 40, 24, 2);
-  form(c, box(13, 52, 74, 7, 3), BRASS, 50, 54, 40, 2);
-}
-
-function paintChest(c, state) {
-  if (state === 'open') {
-    form(c, svg('M16 44L19 22C22 8 78 8 81 22L84 44Z'), ['#7c4334', '#59302f', '#321b27'], 50, 28, 40);
-    line(c, svg('M19 23C22 10 78 10 81 23'), '#e2a83a', 5);
-    fill(c, box(16, 42, 68, 18, 6), '#2a1020');
-    fill(c, oval(50, 52, 33, 13), radial(c, 50, 52, 34, '#fffbd0', '#ffc02e', 'rgba(255,150,30,0)'));
-    for (const [x, y, r] of [[31, 55, 7], [44, 52, 8], [58, 54, 8], [70, 56, 6]])
-      form(c, oval(x, y, r, r * 0.7), BRASS, x, y, r, 1.6);
-    chestBase(c);
-    fill(c, star(68, 30, 9, 2.4), '#fff8c8');
-    fill(c, star(33, 38, 6, 1.6), '#fff8c8');
-  } else {
-    chestBase(c);
-    chestLid(c);
-  }
-  form(c, box(42, 50, 16, 19, 5), BRASS, 50, 58, 12);
-  fill(c, oval(50, 58, 3.2), INK);
-  fill(c, poly(48.5, 59, 51.5, 59, 53, 65, 47, 65), INK);
-}
-
-function paintMimic(c, pose) {
-  if (pose === 'disguised') {
-    paintChest(c, 'closed');
-    // the only tell: one tooth
-    form(c, poly(31, 57, 38, 57, 34.5, 64), ['#fff', '#fff', '#d8cbb8'], 34, 59, 6, 1.4);
-    return;
-  }
-  const gape = pose === 'attack' ? 13 : 0;
-  fill(c, box(16, 36 - gape, 68, 32 + gape, 8), '#3a0d26');
-  chestBase(c);
-  c.save();
-  c.translate(0, -23 - gape);
-  chestLid(c);
-  for (let x = 17; x < 82; x += 13) form(c, poly(x, 58, x + 12, 58, x + 6, 72), ['#fff', '#fff6e2', '#c9b49c'], x + 6, 61, 10, 1.8);
-  for (const x of [37, 64]) {
-    fill(c, oval(x, 39, 9.5, 10), '#fff06a');
-    line(c, oval(x, 39, 9.5, 10), INK, 2.4);
-    fill(c, oval(x + 1, 40, 2.8, 7), INK);
-    fill(c, oval(x + 3, 36, 2), '#fff');
-  }
-  line(c, svg('M24 26L45 33M77 26L56 33'), INK, 4.5);
-  c.restore();
-  for (let x = 17; x < 82; x += 13) form(c, poly(x, 58, x + 12, 58, x + 6, 46), ['#fff', '#fff6e2', '#c9b49c'], x + 6, 53, 10, 1.8);
-  form(c, svg('M39 54Q56 48 66 57Q72 66 74 79Q75 91 64 89Q55 87 57 76Q58 66 50 65Q41 64 39 54Z'), ['#ffb0c0', '#f25a7c', '#a8224f'], 58, 66, 24);
-  line(c, svg('M48 57Q64 60 65 81'), '#b8265a', 2.2);
-}
-
-const ROCK = ['#8a5a60', '#4f2f3d', '#251320'];
-
-function lava(c, d, width = 3.2) {
-  const p = svg(d);
-  line(c, p, 'rgba(255,90,20,0.45)', width * 2.6);
-  line(c, p, '#ff7a1f', width);
-  line(c, p, '#ffe27a', width * 0.4);
-}
-
-function paintKing(c, pose) {
-  const attack = pose === 'attack';
-  for (const bx of [34, 66]) {
-    form(c, box(bx - 11, 73, 22, 20, 7), ROCK, bx, 81, 17);
-    lava(c, `M${bx - 7} 87l6 -3l7 4`, 2);
-  }
-  form(c, svg('M15 48Q20 30 50 30Q80 30 85 48L78 76Q68 86 50 86Q32 86 22 76Z'), ROCK, 50, 54, 44);
-  lava(c, 'M28 64l10 6l-2 10M72 62l-9 9l4 9M50 74l-4 8l5 4');
-  // head
-  form(c, svg('M28 34Q30 20 50 20Q70 20 72 34L74 52Q70 68 50 70Q30 68 26 52Z'), ['#a26d6c', '#633a47', '#331a2a'], 50, 42, 32);
-  fill(c, svg('M30 37L47 44L45 50Q34 52 31 45Z'), '#2a0d18');
-  fill(c, svg('M70 37L53 44L55 50Q66 52 69 45Z'), '#2a0d18');
-  for (const x of [39, 61]) {
-    glowDot(c, x, 46, 11, '#ff9a1f');
-    fill(c, oval(x, 46, 4.6, 3.6), '#fff4a8');
-  }
-  // molten mouth
-  const mouth = svg(attack ? 'M34 53Q50 51 66 53Q63 70 50 70Q37 70 34 53Z' : 'M36 56Q50 54 64 56Q60 66 50 66Q40 66 36 56Z');
-  fill(c, mouth, radial(c, 50, 64, 18, '#fff3a0', '#ff8a1f', '#c92a14'));
-  line(c, mouth, INK, 2.4);
-  for (const x of [42, 50, 58]) fill(c, poly(x - 4, 55, x + 4, 55, x, 61), '#3a1c28');
-  // crown
-  form(c, svg('M24 30L19 2L35 15L50 -6L65 15L81 2L76 30Q50 21 24 30Z'), BRASS, 50, 14, 38);
-  line(c, svg('M26 25Q50 17 74 25'), '#fff0b0', 2);
-  form(c, poly(50, 8, 57, 17, 50, 26, 43, 17), ['#ffb0b0', '#ff2e50', '#8a0a34'], 50, 17, 10, 2);
-  for (const [x, y] of [[19, 2], [50, -6], [81, 2]]) form(c, oval(x, y, 4.5), BRASS, x, y, 6, 2);
-  // pauldrons and fists
-  for (const s of [-1, 1]) {
-    c.save();
-    c.translate(50, 0);
-    c.scale(s, 1);
-    form(c, poly(22, 43, 30, 30, 36, 40, 45, 36, 43, 56, 26, 58), ROCK, 32, 46, 18);
-    lava(c, 'M28 50l7 -4l5 5', 1.8);
-    const y = attack ? 30 : 70;
-    form(c, svg(`M30 ${y - 10}Q44 ${y - 17} 52 ${y - 5}Q55 ${y + 8} 43 ${y + 13}Q30 ${y + 14} 27 ${y + 3}Z`), ROCK, 40, y, 18);
-    lava(c, `M33 ${y - 1}l8 3l7 -3M38 ${y + 5}l3 5`, 2);
-    c.restore();
-  }
-}
-
-// ---------------------------------------------------------------- items
-
-function paintGem(c) {
-  const outline = poly(31, 24, 69, 24, 86, 43, 50, 84, 14, 43);
-  fill(c, outline, '#22c9ee');
-  fill(c, poly(31, 24, 50, 43, 14, 43), '#7df3ff');
-  fill(c, poly(31, 24, 69, 24, 50, 43), '#d5fdff');
-  fill(c, poly(69, 24, 86, 43, 50, 43), '#4bdcf6');
-  fill(c, poly(14, 43, 33, 43, 50, 84), '#38c2ee');
-  fill(c, poly(33, 43, 67, 43, 50, 84), '#86f0ff');
-  fill(c, poly(67, 43, 86, 43, 50, 84), '#1679c4');
-  line(c, svg('M14 43H86M31 24L50 43L69 24M33 43L50 84L67 43'), 'rgba(255,255,255,0.55)', 1.6);
-  line(c, outline, INK, 3);
-  fill(c, star(32, 34, 10, 2.2), '#fff');
-}
-
-function heartPath(cx, cy, k) {
-  return svg(
-    `M${cx} ${cy + 30 * k}C${cx - 16 * k} ${cy + 20 * k} ${cx - 36 * k} ${cy + 4 * k} ${cx - 36 * k} ${cy - 12 * k}` +
-      `C${cx - 36 * k} ${cy - 34 * k} ${cx - 10 * k} ${cy - 37 * k} ${cx} ${cy - 17 * k}` +
-      `C${cx + 10 * k} ${cy - 37 * k} ${cx + 36 * k} ${cy - 34 * k} ${cx + 36 * k} ${cy - 12 * k}` +
-      `C${cx + 36 * k} ${cy + 4 * k} ${cx + 16 * k} ${cy + 20 * k} ${cx} ${cy + 30 * k}Z`,
-  );
-}
-const RED = ['#ffb4c0', '#ff3d66', '#a10c3c'];
-
-function paintHeart(c) {
-  form(c, heartPath(50, 53, 1), RED, 50, 50, 40, 3);
-  gloss(c, 30, 37, 9, 5.5, 0.75, -0.7);
-  gloss(c, 23, 50, 3, 3, 0.6);
-}
-
-function paintKey(c) {
-  c.save();
-  c.translate(50, 52);
-  c.rotate(-0.75);
-  const shaft = path((p) => {
-    p.addPath(box(-6, -6, 12, 46, 3));
-    p.addPath(box(4, 20, 14, 8, 2));
-    p.addPath(box(4, 32, 11, 8, 2));
-  });
-  line(c, shaft, INK, 5);
-  fill(c, shaft, linear(c, -8, 0, 14, 0, '#fff0a8', '#ffc21f', '#b06d0c'));
-  const bow = path((p) => {
-    p.arc(0, -20, 19, 0, TAU);
-    p.moveTo(8, -20);
-    p.arc(0, -20, 8, 0, TAU, true);
-  });
-  line(c, bow, INK, 5);
-  fill(c, bow, linear(c, -18, -38, 16, -4, '#fff6bd', '#ffc21f', '#a9650a'));
-  line(c, svg('M-13 -25Q-9 -35 3 -35'), 'rgba(255,255,255,0.8)', 3);
-  c.restore();
-}
-
-function paintShrine(c, state) {
-  const lit = state !== 'spent';
-  const stone = lit ? ['#e4deff', '#948cc4', '#47406f'] : ['#8c8a9c', '#5d5a70', '#322f44'];
-  form(c, box(8, 80, 84, 13, 5), stone, 40, 84, 48);
-  form(c, box(17, 62, 66, 21, 4), stone, 40, 66, 42);
-  form(c, box(10, 54, 80, 12, 5), stone, 40, 56, 46);
-  form(c, svg('M33 55H67V76L58 70L50 79L42 70L33 76Z'), lit ? ['#ff8f9c', '#d6365c', '#7c1644'] : ['#77748a', '#4a475c', '#262438'], 46, 62, 24, 2.2);
-  line(c, svg('M34 59H66'), lit ? '#ffd23f' : '#77748a', 3);
-  for (const x of [20, 80]) {
-    form(c, box(x - 5, 40, 10, 16, 3), ['#fff8e6', '#e6d3ae', '#9c7c62'], x, 46, 11, 2);
-    if (!lit) continue;
-    glowDot(c, x, 32, 11, '#ffb02e');
-    form(c, svg(`M${x} 24Q${x + 7} 35 ${x} 39Q${x - 7} 35 ${x} 24Z`), ['#ffffff', '#ffd23f', '#ff7a2a'], x, 34, 8, 1.6);
-  }
-  if (lit) {
-    glowDot(c, 50, 25, 30, '#ffc93f');
-    fill(c, poly(50, 2, 66, 24, 50, 47, 34, 24), '#ffc21f');
-    fill(c, poly(50, 2, 34, 24, 50, 29), '#fff0a0');
-    fill(c, poly(50, 2, 66, 24, 50, 29), '#ffd94a');
-    fill(c, poly(66, 24, 50, 47, 50, 29), '#e8860f');
-    line(c, svg('M34 24L50 29L66 24M50 2V47'), 'rgba(255,255,255,0.65)', 1.4);
-    line(c, poly(50, 2, 66, 24, 50, 47, 34, 24), INK, 2.8);
-    fill(c, star(43, 19, 7, 1.8), '#fff');
-  } else {
-    form(c, poly(38, 54, 43, 45, 51, 50, 57, 43, 63, 54), ['#77748a', '#4a475c', '#262438'], 50, 49, 14, 2);
-  }
-}
-
-function paintPotion(c) {
-  const glass = svg('M41 30V42C27 47 20 57 20 66C20 81 33 89 50 89C67 89 80 81 80 66C80 57 73 47 59 42V30Z');
-  fill(c, glass, 'rgba(200,225,255,0.4)');
-  c.save();
-  c.clip(glass);
-  fill(c, svg('M10 58Q30 50 50 58T90 57V95H10Z'), linear(c, 0, 52, 0, 90, '#ff8ad0', '#e0219a', '#7a0f78'));
-  fill(c, oval(38, 72, 4), 'rgba(255,220,245,0.8)');
-  fill(c, oval(58, 66, 2.6), 'rgba(255,220,245,0.8)');
-  c.restore();
-  line(c, glass, INK, 3.2);
-  form(c, box(36, 26, 28, 8, 3), ['#fff', '#bcd6f6', '#6e86b8'], 50, 30, 16, 2.4);
-  form(c, box(40, 13, 20, 15, 4), ['#e3b073', '#a9713f', '#62382a'], 50, 20, 13, 2.4);
-  line(c, svg('M31 58Q26 68 32 78'), 'rgba(255,255,255,0.8)', 4.5);
-}
-
-function paintBomb(c) {
-  form(c, oval(47, 61, 29, 28), ['#a6a9d6', '#474878', '#1b1936'], 47, 61, 34, 3);
-  gloss(c, 35, 48, 9, 5.5, 0.7, -0.7);
-  c.save();
-  c.translate(63, 37);
-  c.rotate(0.65);
-  form(c, box(-10, -7, 20, 13, 3), ['#e6e8f6', '#999fbd', '#4d5274'], 0, 0, 13);
-  c.restore();
-  const fuse = svg('M68 31Q72 18 82 20');
-  line(c, fuse, INK, 7);
-  line(c, fuse, '#e9c98a', 3.4);
-  glowDot(c, 82, 19, 17, '#ffb02e');
-  fill(c, star(82, 19, 12, 4, 6), '#ffe35c');
-  fill(c, oval(82, 19, 3.6), '#fff');
-}
-
-function paintKnife(c) {
-  c.save();
-  c.translate(50, 52);
-  c.rotate(0.75);
-  form(c, svg('M-10 6V-24Q-8 -38 4 -46Q13 -28 10 6Z'), ['#ffffff', '#bfccea', '#646e9c'], 0, -18, 28, 3);
-  line(c, svg('M2 -36V0'), 'rgba(90,100,150,0.55)', 2);
-  line(c, svg('M-5 -22Q-4 -32 1 -38'), '#fff', 2.6);
-  form(c, box(-18, 4, 36, 10, 5), BRASS, 0, 9, 19, 2.6);
-  form(c, box(-7, 13, 14, 25, 5), ['#c5764f', '#8a3f35', '#4c1f2c'], 0, 24, 15, 2.6);
-  line(c, svg('M-6 20l12 4M-6 28l12 4'), '#e2a83a', 2.4);
-  form(c, oval(0, 40, 8), BRASS, 0, 40, 9, 2.4);
-  c.restore();
-}
-
-function paintBlink(c) {
-  form(c, box(22, 22, 56, 60, 6), ['#fff8e0', '#f0d9a6', '#b88c60'], 50, 48, 46);
-  for (const y of [20, 82]) {
-    form(c, box(14, y - 8, 72, 15, 7.5), ['#ffe6b8', '#d9ac72', '#8c5c42'], 50, y - 2, 36);
-    for (const x of [15, 85]) form(c, oval(x, y - 0.5, 5.5, 8), BRASS, x, y, 8, 2.2);
-  }
-  const swirl = svg('M50 52c4 -2 8 2 5 6c-5 5 -14 0 -13 -8c1 -10 15 -13 21 -5c8 10 0 25 -13 25c-15 0 -23 -16 -17 -29');
-  line(c, swirl, 'rgba(190,110,255,0.4)', 11);
-  line(c, swirl, '#7b2fe0', 5.5);
-  line(c, swirl, '#dcb0ff', 1.8);
-  fill(c, star(67, 34, 10, 2.5), '#b85cff');
-}
-
-function paintFrost(c) {
-  glowDot(c, 50, 52, 46, '#8fe4ff');
-  const flake = path((p) => {
-    for (let i = 0; i < 6; i++) {
-      const a = (i * Math.PI) / 3 - Math.PI / 2;
-      const at = (r, side = 0) => [50 + Math.cos(a) * r - Math.sin(a) * side, 52 + Math.sin(a) * r + Math.cos(a) * side];
-      p.moveTo(50, 52);
-      p.lineTo(...at(36));
-      p.moveTo(...at(33, -9));
-      p.lineTo(...at(23));
-      p.lineTo(...at(33, 9));
-    }
-  });
-  line(c, flake, INK, 11);
-  line(c, flake, '#7fd6ff', 6.5);
-  line(c, flake, '#f2fdff', 2.4);
-  form(c, star(50, 52, 16, 12, 6), ['#ffffff', '#9fe6ff', '#3f8fdd'], 50, 52, 16, 2.4);
-}
-
-// ---------------------------------------------------------------- boons
-
-const BOONS = {
-  hearty: ['#ff8fa3', '#c41f55', (c) => {
-    form(c, heartPath(50, 52, 0.82), RED, 50, 48, 34);
-    fill(c, path((p) => { p.addPath(box(45, 36, 10, 30, 3)); p.addPath(box(35, 46, 30, 10, 3)); }), '#fff');
-  }],
-  edge: ['#8fb7ff', '#3550b8', (c) => {
-    c.save();
-    c.translate(50, 50);
-    c.rotate(0.75);
-    form(c, poly(-9, 10, -9, -26, 0, -40, 9, -26, 9, 10), ['#fff', '#cdd8f4', '#7b86b4'], 0, -12, 26);
-    line(c, svg('M0 -30V6'), '#7b86b4', 2.4);
-    form(c, box(-20, 9, 40, 9, 4), BRASS, 0, 13, 20);
-    form(c, box(-5, 17, 10, 17, 3), WOOD, 0, 25, 11);
-    form(c, oval(0, 36, 6.5), BRASS, 0, 36, 7);
-    c.restore();
-  }],
-  thorns: ['#8fe67a', '#1f7a47', (c) => {
-    form(c, star(50, 50, 38, 21, 9), ['#eaff9a', '#6fcb46', '#23683a'], 50, 50, 40);
-    form(c, oval(50, 50, 17), ['#3f8f50', '#1f5a3c', '#10352c'], 50, 50, 18);
-    fill(c, heartPath(50, 51, 0.34), '#ff6f8e');
-  }],
-  leech: ['#c98bff', '#5c1f9e', (c) => {
-    form(c, svg('M50 14C62 34 76 46 76 62C76 77 64 87 50 87C36 87 24 77 24 62C24 46 38 34 50 14Z'), RED, 50, 58, 38);
-    for (const s of [-1, 1]) form(c, svg(`M${50 + s * 17} 44Q${50 + s * 16} 62 ${50 + s * 8} 73Q${50 + s * 4} 57 ${50 + s * 4} 46Z`), ['#fff', '#fff6e2', '#cbb8a8'], 50 + s * 10, 54, 16);
-  }],
-  bright: ['#ffd76a', '#c4571a', (c) => {
-    for (let i = 0; i < 9; i++) {
-      const a = -Math.PI + (i * Math.PI) / 8;
-      if (i % 4 === 2) continue;
-      line(c, svg(`M${50 + Math.cos(a) * 28} ${54 + Math.sin(a) * 28}L${50 + Math.cos(a) * 39} ${54 + Math.sin(a) * 39}`), '#fff6c0', 5);
-    }
-    c.save();
-    c.translate(50, 54);
-    c.scale(1.5, 1.5);
-    lantern(c, 0, 0);
-    c.restore();
-  }],
-  aegis: ['#7fe3ff', '#14609e', (c) => {
-    form(c, svg('M50 14L80 24V48C80 68 66 81 50 88C34 81 20 68 20 48V24Z'), ['#ffffff', '#b8c6ea', '#56628f'], 50, 46, 42);
-    form(c, svg('M50 24L70 31V48C70 62 61 72 50 77C39 72 30 62 30 48V31Z'), ['#9fd8ff', '#2f9bff', '#0b4a9a'], 50, 46, 30);
-    form(c, star(50, 48, 15, 6.5, 5), BRASS, 50, 48, 16);
-  }],
-  lunge: ['#ffb36b', '#b0421f', (c) => {
-    line(c, svg('M14 38H34M10 52H30M18 66H36'), '#fff1d0', 5);
-    form(c, svg('M36 40H56V28L86 51L56 74V62H36Z'), ['#fff8c0', '#ffc21f', '#b86a0a'], 58, 48, 30);
-  }],
-  cleave: ['#ff9a7a', '#8f2340', (c) => {
-    line(c, svg('M18 40Q30 10 66 16'), '#ffe9c8', 6);
-    c.save();
-    c.translate(52, 54);
-    c.rotate(0.65);
-    form(c, box(-4.5, -30, 9, 66, 4), WOOD, 0, 2, 30);
-    form(c, svg('M3 -28Q22 -36 32 -44Q44 -18 32 6Q22 -2 3 -8Z'), ['#fff', '#c3cee8', '#636d98'], 22, -20, 28);
-    form(c, svg('M-3 -26Q-16 -30 -20 -18Q-16 -8 -3 -10Z'), ['#fff', '#c3cee8', '#636d98'], -10, -18, 14);
-    c.restore();
-  }],
-  bombbag: ['#d0a878', '#6a3d2a', (c) => {
-    c.save();
-    c.translate(12, -6);
-    c.scale(0.75, 0.75);
-    paintBomb(c);
-    c.restore();
-    form(c, svg('M32 46Q18 62 20 74Q22 88 50 88Q78 88 80 74Q82 62 68 46Z'), ['#e9bd85', '#b57a48', '#6b3e2e'], 50, 68, 34);
-    line(c, svg('M31 49Q50 57 69 49'), '#7a2838', 6);
-    fill(c, star(50, 71, 11, 4.6, 5), '#ffe08a');
-  }],
-  magnet: ['#9fd0ff', '#2d4fa8', (c) => {
-    const u = svg('M22 24H40V54C40 68 60 68 60 54V24H78V55C78 92 22 92 22 55Z');
-    form(c, u, RED, 50, 54, 40);
-    for (const x of [22, 60]) form(c, box(x, 22, 18, 16, 2), ['#fff', '#d3dbee', '#8089ac'], x + 9, 30, 14);
-    fill(c, star(50, 16, 10, 3), '#fff6b0');
-  }],
-  phoenix: ['#ffcf5c', '#a51d2c', (c) => {
-    const flame = ['#fff6a8', '#ff9a1f', '#d12a1f'];
-    for (const s of [-1, 1]) {
-      form(c, svg(`M${50 + s * 6} 50C${50 + s * 16} 30 ${50 + s * 30} 30 ${50 + s * 40} 14C${50 + s * 40} 32 ${50 + s * 42} 36 ${50 + s * 34} 46Q${50 + s * 42} 46 ${50 + s * 42} 40C${50 + s * 40} 60 ${50 + s * 26} 66 ${50 + s * 8} 64Z`), flame, 50 + s * 24, 44, 28);
-    }
-    form(c, svg('M50 26C62 30 62 46 58 54Q66 70 56 88Q52 76 50 74Q48 76 44 88Q34 70 42 54C38 46 38 30 50 26Z'), flame, 50, 48, 30);
-    eye(c, 46, 39, 2.6);
-    eye(c, 55, 39, 2.6);
-    fill(c, poly(47, 45, 54, 45, 50.5, 52), '#8a3324');
-  }],
-  quick: ['#7ff0c0', '#0f7a6a', (c) => {
-    for (const s of [-1, 1]) form(c, svg(`M${50 + s * 8} 46Q${50 + s * 28} 24 ${50 + s * 42} 30Q${50 + s * 34} 36 ${50 + s * 38} 42Q${50 + s * 28} 44 ${50 + s * 30} 50Q${50 + s * 20} 52 ${50 + s * 8} 58Z`), ['#fff', '#e8f4ff', '#9fb4d8'], 50 + s * 24, 40, 22);
-    form(c, poly(56, 12, 32, 54, 47, 54, 41, 89, 70, 42, 53, 42), ['#fffbd0', '#ffd23f', '#d67a0a'], 50, 46, 40);
-  }],
-};
-
-function paintUnknown(c) {
-  form(c, box(14, 14, 72, 72, 12), ['#ff9af0', '#ff2ad4', '#8a0a70'], 50, 50, 50, 3);
-  line(c, svg('M38 40C38 26 62 26 62 40C62 50 50 49 50 60'), '#fff', 8);
-  fill(c, oval(50, 74, 5), '#fff');
-}
+import { BOONS } from './icons.js';
+import { MOBS } from './foes.js';
+import { ITEM_PAINT, OVERLAYS } from './things.js';
+import {
+  INK, TAU, oval, box, poly, svg, fill, line, linear, radial, form, star, cycle, rng, BRASS, WOOD, lava, paintUnknown,
+} from './paint.js';
 
 // ---------------------------------------------------------------- tiles
 
@@ -1223,36 +463,33 @@ function paintPit(c, biome, variant) {
 
 // ---------------------------------------------------------------- the renderer-facing object
 
-const MOBS = {
-  hero: paintHero,
-  slime: paintSlime,
-  bat: paintBat,
-  skeleton: paintSkeleton,
-  archer: paintArcher,
-  ram: paintRam,
-  wisp: paintWisp,
-  spark: paintSpark,
-  mimic: paintMimic,
-  king: paintKing,
-};
-const ITEM_PAINT = {
-  gem: paintGem,
-  heart: paintHeart,
-  key: paintKey,
-  chest: paintChest,
-  shrine: paintShrine,
-  potion: paintPotion,
-  bomb: paintBomb,
-  knife: paintKnife,
-  blink: paintBlink,
-  frost: paintFrost,
-};
 
 const makeCanvas = (w, h) => {
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   return canvas;
+};
+
+/** Kinds drawn larger than their tile, about the middle of their feet. */
+const BIG = { king: 1.45, queen: 1.45, gaoler: 1.45, moth: 1.45, brute: 1.18 };
+const HEROES = new Set(['hero', 'keeper', 'wick', 'ash', 'magpie', 'hollow']);
+/** Shadow half-width in tile units, where it is not the usual 36. */
+const REACH = { king: 62, queen: 70, gaoler: 56, moth: 46, brute: 50, bat: 24, wisp: 24, imp: 26, bones: 26, slimelet: 24, mole: 40, shield: 42 };
+/** Where the dizzy stars circle: [x, y] on the unscaled tile, facing right. */
+const HEADS = {
+  ram: [58, 20], king: [56, -2], queen: [54, 30], gaoler: [58, 3], moth: [52, 14], brute: [66, 12], slimelet: [55, 46], bones: [52, 24],
+  mole: [56, 18], beetle: [66, 30], slime: [50, 24],
+};
+/** A steady light carried by the foe: [colour, x, y, radius, strength]. */
+const FOE_LIGHT = {
+  imp: ['#ff7a1f', 56, 58, 62, 0.34],
+  hexer: ['#5cff9a', 78, 20, 48, 0.32],
+  bonecaller: ['#3dff80', 52, 30, 52, 0.22],
+  beetle: ['#ffab24', 46, 70, 46, 0.18],
+  queen: ['#c8ff3a', 50, 56, 118, 0.22],
+  gaoler: ['#ff9a3a', 56, 34, 116, 0.34],
+  moth: ['#ffab20', 52, 30, 120, 0.24],
 };
 
 export function createArt() {
@@ -1361,6 +598,25 @@ export function createArt() {
     ctx.globalAlpha = before;
   }
 
+  /** A pulsing ring and glow on the floor, marking an elite. */
+  function elite(ctx, cx, cy, reach, color, t) {
+    const pulse = 0.5 + 0.5 * Math.sin(t * 4);
+    const rx = reach * (1.16 + pulse * 0.1);
+    ctx.save();
+    ctx.translate(cx, cy - reach * 0.04);
+    ctx.scale(1, 0.4);
+    const before = ctx.globalAlpha;
+    ctx.globalAlpha = before * (0.6 + pulse * 0.3);
+    ctx.drawImage(disc(color, 'bb'), -rx * 1.4, -rx * 1.4, rx * 2.8, rx * 2.8);
+    ctx.globalAlpha = before * (0.75 + pulse * 0.25);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = reach * 0.17;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   const flicker = (t) => 0.9 + 0.06 * Math.sin(t * 11.3) + 0.04 * Math.sin(t * 23.7 + 1.3);
 
   function glow(ctx, cx, cy, radius, t = 0, color = '#ff9d3c', power = 1) {
@@ -1462,8 +718,8 @@ export function createArt() {
   function mobSprite(px, kind, pose, frame, left) {
     return cached(`m|${kind}|${pose}|${frame}|${+left}|${px}`, () => {
       const paint = MOBS[kind] ?? paintUnknown;
-      const big = kind === 'king';
-      const [ox, oy, w, h] = big ? [-40, -75, 180, 180] : [-30, -20, 160, 130];
+      const big = BIG[kind];
+      const [ox, oy, w, h] = big ? [-60, -75, 220, 180] : [-30, -20, 160, 130];
       const raw = render(px, ox, oy, w, h, (c) => {
         if (left) {
           c.translate(100, 0);
@@ -1471,7 +727,7 @@ export function createArt() {
         }
         if (big) {
           c.translate(50, 94);
-          c.scale(1.45, 1.45);
+          c.scale(big, big);
           c.translate(-50, -94);
         }
         paint(c, pose, frame);
@@ -1510,7 +766,7 @@ export function createArt() {
   }
 
   function entity(ctx, kind, x, y, size, opts = {}) {
-    const { facing = 'right', flash = false, frozen = false, alpha = 1, seed = 0 } = opts;
+    const { facing = 'right', flash = false, frozen = false, alpha = 1, seed = 0, aura = null } = opts;
     const pose = opts.pose ?? 'idle';
     const left = facing === 'left' || facing === -1;
     const t = frozen ? 0 : (opts.t ?? 0) + seed * 1.37;
@@ -1559,7 +815,49 @@ export function createArt() {
         }
         break;
       case 'king':
-        breathe(2, 0.025);
+        if (pose === 'stunned') breathe(5, 0.035);
+        else breathe(2, 0.025);
+        break;
+      case 'shield':
+        breathe(2.6, 0.022);
+        break;
+      case 'mole':
+        if (pose === 'dug') dx = Math.sin(t * 31) * 1.1 * Math.max(0, Math.sin(t * 2.3));
+        else breathe(3.6, 0.035);
+        break;
+      case 'beetle':
+        breathe(5.2, 0.022);
+        break;
+      case 'imp':
+        frame = cycle(t * 10, 4);
+        lift = pose === 'attack' ? 0 : Math.abs(Math.sin(t * 4.5)) * 5;
+        breathe(9, 0.03);
+        break;
+      case 'bonecaller':
+        breathe(1.8, 0.028);
+        break;
+      case 'bones':
+        dx = Math.sin(t * 23) * 0.8 * Math.max(0, Math.sin(t * 1.9));
+        breathe(3, 0.04);
+        break;
+      case 'brute':
+        breathe(1.9, 0.032);
+        break;
+      case 'slimelet':
+        breathe(7, 0.1);
+        break;
+      case 'queen':
+        breathe(2.4, 0.055);
+        break;
+      case 'gaoler':
+        breathe(1.7, 0.028);
+        break;
+      case 'moth':
+        if (pose === 'stunned') breathe(5, 0.03);
+        else {
+          frame = cycle(t * 7, 4);
+          lift = 9 - Math.sin((t * 7 * TAU) / 4) * 4;
+        }
         break;
       case 'archer':
         if (pose !== 'aiming') breathe(3, 0.03);
@@ -1570,12 +868,26 @@ export function createArt() {
 
     const cx = x + (50 + dx) * u;
     const feet = y + 92 * u;
-    const reach = kind === 'king' ? 62 : kind === 'bat' || kind === 'wisp' ? 24 : 36;
+    const reach = REACH[kind] ?? 36;
+    const big = BIG[kind] ?? 1;
+    const hero = HEROES.has(kind);
+    const lamp = kind === 'hollow' ? '#5fc0ff' : '#ffb23c';
+    /** Tile units, mirrored with the sprite, to canvas px. */
+    const at = (ux, uy) => [x + (left ? 100 - ux : ux) * u, y + uy * u];
+    /** The same for a point on the painting, which big kinds scale up about their feet. */
+    const onBody = (ux, uy) => at(50 + (ux - 50) * big, 94 + (uy - 94) * big - lift);
     shadow(ctx, cx, feet, reach * u * (1 - lift / 60), 0.75);
+    if (aura) elite(ctx, cx, feet, reach * u, aura, t);
 
     if (kind === 'wisp') light(ctx, cx, y + (55 - lift) * u, 72 * u, '#4fc8ff', 0.5 + 0.1 * Math.sin(t * 9));
     if (kind === 'king') light(ctx, cx, y + 45 * u, 130 * u, '#ff5a14', 0.3 + 0.08 * Math.sin(t * 3));
-    if (kind === 'hero') light(ctx, cx + (left ? -32 : 32) * u, y + 62 * u, 62 * u, '#ffb23c', 0.34 * flicker(t));
+    if (hero) light(ctx, cx + (left ? -32 : 32) * u, y + 62 * u, 62 * u, lamp, 0.34 * flicker(t));
+    const carried = pose !== 'dug' && Object.hasOwn(FOE_LIGHT, kind) ? FOE_LIGHT[kind] : null;
+    if (carried) {
+      const [color, ux, uy, radius, strength] = carried;
+      const [lx, ly] = onBody(ux, uy);
+      light(ctx, lx, ly, radius * u, color, (strength + 0.07 * Math.sin(t * 3.4)) * (pose === 'attack' ? 1.6 : pose === 'stunned' ? 0.5 : 1));
+    }
 
     let sprite = mobSprite(px, kind, pose, frame, left);
     const key = `${kind}|${pose}|${frame}|${+left}`;
@@ -1598,12 +910,27 @@ export function createArt() {
 
     if (frozen) {
       const ice = iceBlock(px);
-      place(ctx, ice.image, x, y, size, px, ice.ox, ice.oy);
+      place(ctx, ice.image, x + 50 * u * (1 - big), y + 92 * u * (1 - big), size * big, px, ice.ox, ice.oy);
     }
 
-    if (kind === 'hero') {
-      light(ctx, cx + (left ? -32 : 32) * u, y + (pose === 'attack' ? 48 : 70) * u, 27 * u, '#ffc24a', 0.5 * flicker(t));
-    } else if (kind === 'ram' && pose === 'stunned') {
+    if (hero) {
+      light(ctx, cx + (left ? -32 : 32) * u, y + (pose === 'attack' ? 48 : 70) * u, 27 * u, kind === 'hollow' ? '#7fd4ff' : '#ffc24a', 0.5 * flicker(t));
+    } else if (kind === 'spark' && pose === 'lit') {
+      light(ctx, cx, y + 58 * u, 70 * u, '#ff3b1f', 0.3 + 0.3 * Math.sin(t * 17));
+    } else if (kind === 'archer' && pose === 'aiming') {
+      light(ctx, x + (left ? 2 : 98) * u, y + 64 * u, 20 * u, '#ff5040', 0.55 + 0.4 * Math.sin(t * 10));
+    } else if (kind === 'imp' && pose === 'attack') {
+      light(ctx, ...onBody(52, 17), 40 * u, '#ffab2e', 0.5 + 0.2 * Math.sin(t * 13));
+    } else if (kind === 'king') {
+      for (let i = 0; i < 5; i++) {
+        const rise = cycle((t * 0.5 + i * 0.21) * 1000, 1000) / 1000;
+        ctx.fillStyle = `rgba(255,${150 + i * 20},60,${1 - rise})`;
+        ctx.fillRect(x + (-10 + i * 29 + Math.sin(t * 2 + i) * 8) * u, y + (70 - rise * 110) * u, 4 * u, 4 * u);
+      }
+    }
+    if (pose === 'stunned') {
+      const [hx, hy] = onBody(...(HEADS[kind] ?? [54, 16]));
+      const orbit = 28 * Math.sqrt(big);
       for (let i = 0; i < 3; i++) {
         const a = t * 4 + (i * TAU) / 3;
         const dizzy = cached(`dizzy|${px}`, () => render(px, -12, -12, 24, 24, (c) => {
@@ -1611,17 +938,7 @@ export function createArt() {
           line(c, s, INK, 3.5);
           fill(c, s, '#ffe35c');
         }));
-        place(ctx, dizzy, x + (58 + Math.cos(a) * 28) * u, y + (20 + Math.sin(a) * 8) * u, size, px, -12, -12);
-      }
-    } else if (kind === 'spark' && pose === 'lit') {
-      light(ctx, cx, y + 58 * u, 70 * u, '#ff3b1f', 0.3 + 0.3 * Math.sin(t * 17));
-    } else if (kind === 'archer' && pose === 'aiming') {
-      light(ctx, x + (left ? 2 : 98) * u, y + 64 * u, 20 * u, '#ff5040', 0.55 + 0.4 * Math.sin(t * 10));
-    } else if (kind === 'king') {
-      for (let i = 0; i < 5; i++) {
-        const rise = cycle((t * 0.5 + i * 0.21) * 1000, 1000) / 1000;
-        ctx.fillStyle = `rgba(255,${150 + i * 20},60,${1 - rise})`;
-        ctx.fillRect(x + (-10 + i * 29 + Math.sin(t * 2 + i) * 8) * u, y + (70 - rise * 110) * u, 4 * u, 4 * u);
+        place(ctx, dizzy, hx + Math.cos(a) * orbit * u, hy + Math.sin(a) * 8 * u, size, px, -12, -12);
       }
     }
     ctx.globalAlpha = before;
@@ -1634,7 +951,8 @@ export function createArt() {
     });
   }
 
-  const SPARKLY = { gem: '#40e8ff', heart: '#ff4f7a', key: '#ffd23f', blink: '#b46aff', frost: '#7fdcff', potion: '#ff5ac8' };
+  const FURNITURE = ['chest', 'shrine', 'cursed', 'barrel', 'brazier', 'decoy'];
+  const SPARKLY = { hoard: '#ffd23f', gem: '#40e8ff', heart: '#ff4f7a', key: '#ffd23f', blink: '#b46aff', frost: '#7fdcff', potion: '#ff5ac8' };
 
   function item(ctx, kind, x, y, size, opts = {}) {
     const { state = '', seed = 0 } = opts;
@@ -1642,7 +960,7 @@ export function createArt() {
     const u = size / 100;
     const px = pixels(ctx, size);
     // furniture sits on the floor at full size; pickups are smaller and float
-    const fixed = kind === 'chest' || kind === 'shrine';
+    const fixed = FURNITURE.includes(kind);
     const lift = fixed ? 0 : 5 + Math.sin(t * 2.6) * 4;
     const scale = fixed ? 0.96 : 0.76;
     shadow(ctx, x + 50 * u, y + (fixed ? 89 : 86) * u, (fixed ? 42 : 24 - lift) * u, 0.7);
@@ -1699,6 +1017,32 @@ export function createArt() {
     ctx.drawImage(frame, x + inset, y + inset, size - inset * 2, size - inset * 2);
   }
 
+  /** Fire, oil, a ward or a burning foe's flames over a tile. */
+  function overlay(ctx, kind, x, y, size, frame) {
+    const px = pixels(ctx, size);
+    ctx.drawImage(cached(`o|${kind}|${frame}|${px}`, () => render(px, 0, -20, 100, 120, (c) => OVERLAYS[kind](c, frame))), x, y - size * 0.2, size, size * 1.2);
+  }
+
+  /** A mob at tile scale, whatever its size in play, with the bounds of what was painted. */
+  function portrait(px, kind) {
+    return cached(`portrait|${kind}|${px}`, () => {
+      const raw = render(px, -25, -30, 150, 135, (c) => MOBS[kind](c, 'idle', 1));
+      const image = kind === 'wisp' ? raw : finish(raw, px / 100);
+      const { data, width: w, height: h } = image.getContext('2d').getImageData(0, 0, image.width, image.height);
+      let [x0, y0, x1, y1] = [w, h, 0, 0];
+      for (let j = 0; j < h; j++) {
+        for (let i = 0; i < w; i++) {
+          if (data[(j * w + i) * 4 + 3] < 40) continue;
+          x0 = Math.min(x0, i);
+          x1 = Math.max(x1, i + 1);
+          y0 = Math.min(y0, j);
+          y1 = Math.max(y1, j + 1);
+        }
+      }
+      return { image, left: x0, top: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) };
+    });
+  }
+
   function icon(kind, sizePx) {
     const dpr = globalThis.devicePixelRatio || 1;
     const px = Math.round(sizePx * dpr);
@@ -1721,16 +1065,15 @@ export function createArt() {
       const glyph = finish(render(px, 0, 0, 100, 100, paint), px / 100);
       c.drawImage(glyph, px * 0.13, px * 0.13, px * 0.74, px * 0.74);
     } else if (Object.hasOwn(MOBS, kind)) {
-      const sprite = mobSprite(px, kind, 'idle', 0, false);
-      const k = kind === 'king' ? 0.56 : 0.86;
-      c.translate(px * 0.5 * (1 - k), px * (0.95 - 0.92 * k));
-      c.scale(k, k);
-      c.drawImage(sprite.image, (sprite.ox * px) / 100, (sprite.oy * px) / 100);
+      const { image, left, top, width, height } = portrait(px, kind);
+      // fill the icon, but never blow a small creature up past its size beside the others
+      const k = Math.min((px * 0.96) / width, (px * 0.96) / height, 1);
+      c.drawImage(image, left, top, width, height, (px - width * k) / 2, (px - height * k) / 2, width * k, height * k);
     } else {
       c.drawImage(itemSprite(px, kind, ''), -px / 10, -px / 10);
     }
     return canvas;
   }
 
-  return { tile, entity, item, threat, glow, icon };
+  return { tile, entity, item, overlay, threat, glow, icon };
 }

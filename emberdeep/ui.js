@@ -1,45 +1,51 @@
 // Screens, routing and the game session.
-import { createArt } from './art.js';
-import { act, BOONS, createState, legalActions, pathStep } from './engine.js';
-import { FLOORS, descentFloor, nextFloor, runScore, startRun } from './gen.js';
-import { TRIAL_COUNT, trialLevel, trialStars } from './levels.js';
+import { AFFIXES, BOONS, FAMILIES, FOES, GATES, HEROES, ITEMS, SKILLS, TIERS, TWISTS } from './content.js';
+import { boonCard, chosen, listenDen, RARITIES, shelfCalls, showDen, showSetup } from './den.js';
+import { $, art, button, gems, number, paintPictures, picture } from './dom.js';
+import { createState, isLegal, pathStep, preview, rerollCost, SKIP_GEMS, skillCost } from './engine.js';
+import { TRIAL_COUNT, SECOND_CHAPTER, trialLevel, trialStars } from './levels.js';
+import { boonPool, checkFeats, endRun, FEATS } from './progress.js';
+import { canTake, FLOORS, play, replay, runActions, runScore, seededRun, startRun, tokenOf, totals } from './run.js';
 import { createView } from './view.js';
 import { reducedMotion } from './fx.js';
 import { createAudio } from './audio.js';
+import { animateScene } from './scene.js';
 import * as store from './storage.js';
 
-const $ = (selector) => document.querySelector(selector);
-const number = (value) => value.toLocaleString('en-US');
 const cleanSeed = (text) => text.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 24);
 const newSeed = () => Math.random().toString(36).slice(2, 8).padEnd(6, '0');
 const dailySeed = (date) => `daily-${date}`;
+const plural = (n, word) => `${number(n)} ${word}${n === 1 ? '' : 's'}`;
 
-const ITEMS = ['potion', 'bomb', 'knife', 'blink', 'frost'];
-const ITEM_NAMES = { potion: 'Potion', bomb: 'Bomb', knife: 'Knife', blink: 'Blink', frost: 'Frost' };
-const AIMED = ['bomb', 'knife', 'blink'];
+const CARRIED = Object.keys(ITEMS);
+const AIMED_ITEMS = ['bomb', 'knife', 'blink'];
 const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-const LETTERS = ['u', 'r', 'd', 'l'];
-const CODES = { potion: 'P', bomb: 'B', knife: 'K', blink: 'J', frost: 'F' };
+const RULERS = ['queen', 'gaoler', 'king', 'moth'];
 const KILLERS = {
-  slime: ['A slime got you.', 'slime'], bat: ['A bat got you.', 'bat'], skeleton: ['A skeleton cut you down.', 'skeleton'],
-  archer: ['An archer found the mark.', 'archer'], ram: ['A ram ran you over.', 'ram'], wisp: ['A wisp snuffed you out.', 'wisp'],
-  mimic: ['That was no chest.', 'mimic'], king: ['The Cinder King struck you down.', 'king'], slam: ['The Cinder King struck you down.', 'king'],
-  blast: ['Caught in the blast.', 'spark'], spikes: ['Skewered on the spikes.', null],
+  slime: 'A slime got you.', slimelet: 'Brought down by a slimelet.', bat: 'A bat got you.', skeleton: 'A skeleton cut you down.', bones: 'A heap of bones got you.',
+  archer: 'An archer found the mark.', ram: 'A ram ran you over.', wisp: 'A wisp snuffed you out.', mimic: 'That was no chest.',
+  shield: 'A shieldbearer stood its ground.', mole: 'A burrower came up under you.', beetle: 'An oil beetle got its bite in.', imp: 'An imp had the last laugh.',
+  hexer: 'A hexer did its own dirty work.', bonecaller: 'The bonecaller outlasted you.', brute: 'A brute swung wide.',
+  queen: 'Mother Slime landed on you.', gaoler: 'The Gaoler reeled you in.', king: 'The Cinder King struck you down.', moth: 'The Dusk Moth put out your light.',
+  blast: 'Caught in the blast.', spikes: 'Skewered on the spikes.', fire: 'Burnt by the deep’s own fire.', pit: 'A long way down.', crash: 'Broken against a wall.',
+};
+const KILLER_ICONS = { blast: 'barrel', fire: 'bolt', crash: 'crusher', pit: 'longfall' };
+const AIM_COLORS = {
+  bomb: '#ffaa3c', knife: '#bee6ff', blink: '#c890ff', frost: '#9fe6ff',
+  heave: '#ffcf5c', dash: '#7ff0c0', bolt: '#ff8a2a', flare: '#fff3b0', hook: '#ffb0a0', swap: '#c890ff', whirl: '#9fe6ff', lure: '#ffd23f',
 };
 
-const art = createArt();
 const audio = createAudio(store.isMuted);
 const overlay = $('#overlay');
 let game = null;
 
 const view = createView({ canvas: $('#board'), art, onSwipe: swipe, onTap: tap, onPress: press });
-
-for (const el of document.querySelectorAll('[data-icon]')) el.append(art.icon(el.dataset.icon, el.closest('.counter') ? 26 : 46));
+listenDen(audio);
+paintPictures(document);
 
 const SPEAKER = '<path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/>';
 const SOUND_ICON = `<svg viewBox="0 0 24 24">${SPEAKER}<path d="M16 8.5q3 3.5 0 7M18.5 6q5 6 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
 const MUTED_ICON = `<svg viewBox="0 0 24 24">${SPEAKER}<path d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
-const MAP_ICON = '<svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
 const LOCK_ICON = '<svg viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" stroke-width="2.6"/><rect x="4" y="10" width="16" height="12" rx="3" fill="currentColor"/></svg>';
 
 // ---------------------------------------------------------------- routing
@@ -66,13 +72,21 @@ function route() {
   const seed = /^#seed=(.+)$/.exec(hash);
   if (trial) {
     const n = Number(trial[1]);
-    if (n >= 1 && n <= unlockedTrial()) return startGame({ mode: 'trial', n });
+    if (n >= 1 && n <= TRIAL_COUNT && trialOpen(n)) return startGame({ mode: 'trial', n });
     return go('#trials', true);
   }
   if (seed && cleanSeed(seed[1])) return startGame({ mode: 'seed', seed: cleanSeed(seed[1]) });
   if (hash === '#descent') return startGame({ mode: 'descent' });
   if (hash === '#daily') return startGame({ mode: 'daily', date: store.localDate() });
   if (hash === '#trials') return showSelect();
+  if (hash === '#den') {
+    showDen();
+    return showScreen('den');
+  }
+  if (hash === '#setup') {
+    showSetup();
+    return showScreen('setup');
+  }
   return showHome();
 }
 
@@ -83,7 +97,6 @@ function showScreen(id) {
     screen.inert = !active;
   }
   if (id !== 'game') setBiome('crypt');
-  if (id === 'home') animateHome();
 }
 
 function setBiome(biome) {
@@ -96,33 +109,35 @@ function setBiome(biome) {
 // ---------------------------------------------------------------- home
 
 const totalStars = () => Array.from({ length: TRIAL_COUNT }, (_, i) => store.trialBest(i + 1)?.stars ?? 0).reduce((a, b) => a + b, 0);
-
-function unlockedTrial() {
-  let n = 1;
-  while (n < TRIAL_COUNT && store.trialBest(n)) n++;
-  return n;
-}
+// Either chapter can be started at any time; within one, each trial opens the next.
+const trialOpen = (n) => n === 1 || n === SECOND_CHAPTER || Boolean(store.trialBest(n)) || Boolean(store.trialBest(n - 1));
 
 function showHome() {
-  $('#trials-status').textContent = `${totalStars()} / ${TRIAL_COUNT * 3} stars`;
   const run = store.savedRun('descent');
-  const record = [store.bestScore() ? `Best ${number(store.bestScore())}` : '', store.wins() ? `${store.wins()} ${store.wins() === 1 ? 'win' : 'wins'}` : ''].filter(Boolean).join(' · ');
-  $('#descent-status').textContent = run ? `Continue · floor ${run.depth} of ${FLOORS}` : record || `${FLOORS} floors down to the Cinder King`;
+  const record = [store.bestScore() ? `Best ${number(store.bestScore())}` : '', store.wins() ? plural(store.wins(), 'win') : ''].filter(Boolean).join(' · ');
+  const old = store.oldBestScore() ? `Best under the old rules ${number(store.oldBestScore())}` : '';
+  $('#descent-status').textContent = run ? `Continue · floor ${run.depth} of ${FLOORS}` : record || old || `${FLOORS} floors down, and no easy way`;
   const today = store.localDate();
   const result = store.dailyResult(today);
   const saved = store.savedRun('daily');
-  const parts = [result ? `Today ${number(result.score)}` : saved?.date === today ? `Continue · floor ${saved.depth}` : 'One scored run a day'];
+  const hero = HEROES[seededRun(dailySeed(today)).hero].name;
+  const parts = [result ? `Today ${number(result.score)}` : saved?.date === today ? `Continue · floor ${saved.depth}` : `Today you are ${hero}`];
   const streak = store.dailyStreak();
   if (streak) parts.push(`${streak}-day streak`);
   $('#daily-status').textContent = parts.join(' · ');
+  $('#trials-status').textContent = `${totalStars()} / ${TRIAL_COUNT * 3} stars`;
+  $('#go-den').innerHTML = `The den ${gems(store.profile().gems)}`;
+  $('#go-den').classList.toggle('calls', shelfCalls());
+  paintPictures($('#go-den'));
   paintMute();
   showScreen('home');
+  animateScene(chosen().hero);
 }
 
 function paintMute() {
-  const button = $('#mute');
-  button.innerHTML = store.isMuted() ? MUTED_ICON : SOUND_ICON;
-  button.setAttribute('aria-label', store.isMuted() ? 'Turn sound on' : 'Turn sound off');
+  const el = $('#mute');
+  el.innerHTML = store.isMuted() ? MUTED_ICON : SOUND_ICON;
+  el.setAttribute('aria-label', store.isMuted() ? 'Turn sound on' : 'Turn sound off');
 }
 
 $('#mute').addEventListener('click', () => {
@@ -131,26 +146,34 @@ $('#mute').addEventListener('click', () => {
   audio.play('tap');
 });
 $('#go-trials').addEventListener('click', () => go('#trials'));
-$('#go-descent').addEventListener('click', () => (store.savedRun('descent') ? showContinueSheet() : go('#descent')));
+$('#go-descent').addEventListener('click', () => (store.savedRun('descent') ? showContinueSheet() : go('#setup')));
 $('#go-daily').addEventListener('click', () => go('#daily'));
 $('#go-seed').addEventListener('click', showSeedSheet);
+$('#go-den').addEventListener('click', () => go('#den'));
+$('#den-back').addEventListener('click', () => back(''));
+$('#setup-back').addEventListener('click', () => back(''));
+$('#set-out').addEventListener('click', () => go('#descent', true));
 document.addEventListener('click', (event) => {
-  if (event.target.closest('button, a')) audio.play('tap');
+  if (event.target.closest('button, a') && !event.target.closest('.slot, .way, [data-buy]')) audio.play('tap');
 });
 
 function showContinueSheet() {
   const run = store.savedRun('descent');
+  const { hero, tier } = run.options;
   openOverlay(
     `<h2>Descent</h2>
-     <p>You are on floor ${run.depth} of ${FLOORS}.</p>
-     <button class="btn primary" data-action="resume">Continue</button>
-     <button class="btn" data-action="fresh">Abandon and start anew</button>
-     <button class="btn ghost" data-action="close">Cancel</button>`,
+     <div class="portrait">${picture(hero, 96)}</div>
+     <p>${HEROES[hero]?.name} is on floor ${run.depth} of ${FLOORS}${tier ? `, on ${TIERS[tier]?.name}` : ''}.</p>
+     ${button('resume', 'Continue', 'primary')}
+     ${button('fresh', 'End it and start anew')}
+     ${button('close', 'Cancel', 'ghost')}`,
     {
       resume: () => go('#descent'),
       fresh: () => {
+        const state = replay(run.options, run.log);
+        if (state) closeBooks('descent', state);
         store.clearRun('descent');
-        go('#descent');
+        go('#setup');
       },
       close: closeOverlay,
     },
@@ -160,13 +183,13 @@ function showContinueSheet() {
 function showSeedSheet() {
   openOverlay(
     `<h2>Seeded run</h2>
-     <p>The same seed always digs the same dungeon. Share the link to race a friend.</p>
+     <p>The same seed always digs the same deep and sends down the same hero. Share the link to race a friend.</p>
      <form class="seed-form">
        <input name="seed" placeholder="type a seed" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
        <button class="btn primary">Play</button>
      </form>
-     <button class="btn" data-action="surprise">Surprise me</button>
-     <button class="btn ghost" data-action="close">Cancel</button>`,
+     ${button('surprise', 'Surprise me')}
+     ${button('close', 'Cancel', 'ghost')}`,
     { surprise: () => go(`#seed=${newSeed()}`), close: closeOverlay },
   );
   overlay.querySelector('form').addEventListener('submit', (event) => {
@@ -177,181 +200,72 @@ function showSeedSheet() {
   });
 }
 
-// The little vignette on the home screen.
-const scene = $('#hero-scene');
-let sceneFrame = 0;
-
-function drawHomeScene(now) {
-  if (!$('#home').classList.contains('active')) {
-    sceneFrame = 0;
-    return;
-  }
-  sceneFrame = requestAnimationFrame(drawHomeScene);
-  const { width: w, height: h } = scene.getBoundingClientRect();
-  if (!w || !h) return;
-  const dpr = window.devicePixelRatio || 1;
-  if (scene.width !== Math.round(w * dpr) || scene.height !== Math.round(h * dpr)) {
-    scene.width = Math.round(w * dpr);
-    scene.height = Math.round(h * dpr);
-  }
-  const c = scene.getContext('2d');
-  c.setTransform(dpr, 0, 0, dpr, 0, 0);
-  c.clearRect(0, 0, w, h);
-  const t = now / 1000;
-  const s = Math.round(Math.min(64, h / 4));
-  const cols = Math.ceil(w / s / 2) * 2 + 1;
-  const left = Math.round((w - cols * s) / 2);
-  const mid = (cols - 1) / 2;
-  const rows = Math.ceil(h / s);
-  const top = h - rows * s;
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < cols; x++) {
-      const wall = y === 0 || (y === 1 && Math.abs(x - mid) >= 2);
-      const kind = !wall ? 'floor' : y === 1 && Math.abs(x - mid) === 2 ? 'torch' : 'wall';
-      const below = y === 0 && Math.abs(x - mid) >= 2;
-      art.tile(c, kind, left + x * s, top + y * s, s, {
-        biome: 'crypt', variant: (x * 7 + y * 3) % 13, t,
-        walls: { n: y <= 1, s: below, e: wall, w: wall },
-      });
-    }
-  }
-  const cx = w / 2;
-  const cy = h * 0.66;
-  const big = Math.min(h * 0.55, 150);
-  for (const [kind, side, row] of [['gem', -1.9, 0.1], ['chest', 2.1, -0.12], ['potion', 1.35, 0.36]]) {
-    art.item(c, kind, cx + side * s - s / 2, cy + row * big - s / 2, s, { t, seed: side });
-  }
-  art.entity(c, 'slime', cx - 2.9 * s, cy - s * 0.8, s, { t, seed: 3 });
-  art.entity(c, 'hero', cx - big * 0.6, cy - big * 0.6, big, { t });
-
-  // Fade to nothing inside every edge, so the vignette has no border.
-  c.save();
-  c.globalCompositeOperation = 'destination-in';
-  c.translate(w / 2, h / 2);
-  c.scale(w / 2, h / 2);
-  const fade = c.createRadialGradient(0, 0, 0.25, 0, 0, 1);
-  fade.addColorStop(0, '#000');
-  fade.addColorStop(0.55, 'rgba(0,0,0,0.85)');
-  fade.addColorStop(1, 'rgba(0,0,0,0)');
-  c.fillStyle = fade;
-  c.fillRect(-1, -1, 2, 2);
-  c.restore();
-  // Kept inside the canvas, or its edge would show as a line.
-  art.glow(c, cx + big * 0.14, cy, (h - cy) * 0.98, t, '#ff9d3c', 1.4);
-  for (const side of [-2, 2]) art.glow(c, cx + side * s, top + 1.6 * s, s * 1.5, t + side, '#ff8a2a', 0.8);
-  // Something watches from the dark.
-  if (t % 5 < 4.4) {
-    for (const [ex, ey] of [[w * 0.86, h * 0.42], [w * 0.1, h * 0.8]]) {
-      c.fillStyle = '#ffcf5c';
-      c.beginPath();
-      c.ellipse(ex, ey, 2.6, 3.4, 0, 0, Math.PI * 2);
-      c.ellipse(ex + 11, ey, 2.6, 3.4, 0, 0, Math.PI * 2);
-      c.fill();
-    }
-  }
-}
-
-function animateHome() {
-  if (!sceneFrame) sceneFrame = requestAnimationFrame(drawHomeScene);
-}
-
 // ---------------------------------------------------------------- trial select
 
 const path = $('#path');
+const CHAPTERS = [[1, SECOND_CHAPTER - 1, 'Ways of the deep'], [SECOND_CHAPTER, TRIAL_COUNT, 'Ways to throw it at people']];
 
 function showSelect() {
-  const unlocked = unlockedTrial();
   path.textContent = '';
-  for (let n = 1; n <= TRIAL_COUNT; n++) {
-    const line = Math.floor((n - 1) / 3);
-    const level = trialLevel(n);
-    const best = store.trialBest(n);
-    const locked = n > unlocked;
-    const button = document.createElement('button');
-    button.className = `node ${level.biome}${locked ? ' locked' : ''}${n === unlocked && !best ? ' current' : ''}`;
-    button.disabled = locked;
-    button.style.gridRow = line + 1;
-    // The path snakes: left to right, then right to left.
-    button.style.gridColumn = (line % 2 ? 2 - ((n - 1) % 3) : (n - 1) % 3) + 1;
-    const marks = [0, 1, 2].map((i) => `<i class="${i < (best?.stars ?? 0) ? 'on' : ''}">★</i>`).join('');
-    button.innerHTML = `<b>${n}</b>${locked ? LOCK_ICON : `<span class="mini">${marks}</span>`}`;
-    button.setAttribute('aria-label', locked ? `Trial ${n}, locked` : `Trial ${n}, ${level.name}`);
-    button.addEventListener('click', () => go(`#trial=${n}`));
-    path.append(button);
+  let row = 1;
+  for (const [first, end, title] of CHAPTERS) {
+    path.insertAdjacentHTML('beforeend', `<h3 style="grid-row:${row++}">${title}</h3>`);
+    for (let n = first; n <= end; n++) {
+      const [line, place] = [Math.floor((n - first) / 3), (n - first) % 3];
+      const level = trialLevel(n);
+      const best = store.trialBest(n);
+      const locked = !trialOpen(n);
+      const el = document.createElement('button');
+      el.className = `node ${level.biome}${locked ? ' locked' : ''}${!locked && !best ? ' current' : ''}`;
+      el.disabled = locked;
+      el.dataset.chapter = first;
+      // The path snakes: left to right, then right to left.
+      el.style.gridArea = `${row + line} / ${(line % 2 ? 2 - place : place) + 1}`;
+      const marks = [0, 1, 2].map((i) => `<i class="${i < (best?.stars ?? 0) ? 'on' : ''}">★</i>`).join('');
+      el.innerHTML = `<b>${n}</b>${locked ? LOCK_ICON : `<span class="mini">${marks}</span>`}`;
+      el.setAttribute('aria-label', locked ? `Trial ${n}, locked` : `Trial ${n}, ${level.name}`);
+      el.addEventListener('click', () => go(`#trial=${n}`));
+      path.append(el);
+    }
+    row += Math.ceil((end - first + 1) / 3);
   }
   $('#star-total').textContent = `★ ${totalStars()}/${TRIAL_COUNT * 3}`;
   showScreen('select');
-  drawTrail();
+  drawTrails();
   const current = path.querySelector('.current');
   const scroller = $('#path-scroll');
   scroller.scrollTop = current ? current.offsetTop - scroller.clientHeight / 2 : 0;
 }
 
-// A dotted trail joining the nodes, drawn once they are laid out.
-function drawTrail() {
+// Dotted trails joining the nodes of a chapter, drawn once they are laid out.
+function drawTrails() {
   path.querySelector(':scope > svg')?.remove();
-  const points = [...path.querySelectorAll('.node')].map((n) => `${n.offsetLeft + n.offsetWidth / 2},${n.offsetTop + n.offsetHeight / 2}`);
-  path.insertAdjacentHTML('afterbegin', `<svg width="${path.clientWidth}" height="${path.scrollHeight}"><polyline points="${points.join(' ')}" fill="none" stroke="rgba(255,190,100,0.45)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 14"/></svg>`);
+  const lines = CHAPTERS.map(([first]) => {
+    const points = [...path.querySelectorAll(`[data-chapter="${first}"]`)].map((n) => `${n.offsetLeft + n.offsetWidth / 2},${n.offsetTop + n.offsetHeight / 2}`);
+    return `<polyline points="${points.join(' ')}" fill="none" stroke="rgba(255,190,100,0.45)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 14"/>`;
+  });
+  path.insertAdjacentHTML('afterbegin', `<svg width="${path.clientWidth}" height="${path.scrollHeight}">${lines.join('')}</svg>`);
 }
 window.addEventListener('resize', () => {
-  if ($('#select').classList.contains('active')) drawTrail();
+  if ($('#select').classList.contains('active')) drawTrails();
 });
 $('#select-back').addEventListener('click', () => back(''));
 
-// ---------------------------------------------------------------- saved runs
-
-const tokenOf = (a) => {
-  if (a.type === 'boon') return `+${a.id}`;
-  if (a.type === 'wait') return '.';
-  const dir = a.dx === undefined ? '' : LETTERS[DIRS.findIndex(([x, y]) => x === a.dx && y === a.dy)];
-  return a.type === 'move' ? dir : `${CODES[a.item]}${dir}`;
-};
-
-function actionOf(token) {
-  if (token.startsWith('+')) return { type: 'boon', id: token.slice(1) };
-  if (token === '.') return { type: 'wait' };
-  const dir = (letter) => {
-    const [dx, dy] = DIRS[LETTERS.indexOf(letter)];
-    return { dx, dy };
-  };
-  if (LETTERS.includes(token)) return { type: 'move', ...dir(token) };
-  const item = ITEMS.find((i) => CODES[i] === token[0]);
-  return { type: 'use', item, ...(token[1] && dir(token[1])) };
-}
-
-const isLegal = (state, action) => legalActions(state).some((a) => tokenOf(a) === tokenOf(action));
-
-// Rebuilds a run by playing its log again. Null if the log no longer fits the game.
-function replay(seed, log) {
-  try {
-    let state = startRun(seed);
-    for (const token of log ? log.split(' ') : []) {
-      if (state.status === 'floorDone') state = nextFloor(state);
-      const action = actionOf(token);
-      if (!isLegal(state, action)) return null;
-      act(state, action);
-    }
-    return state.status === 'dead' || state.status === 'won' ? null : state;
-  } catch {
-    return null;
-  }
-}
+// ---------------------------------------------------------------- game session
 
 function saveSession(session) {
   if (session.mode === 'trial') return;
-  store.saveRun(session.mode, { seed: session.seed, date: session.date, depth: session.state.run.depth, log: session.log.join(' ') });
+  store.saveRun(session.mode, { options: session.options, date: session.date, depth: session.state.run.depth, log: session.log.join(' ') });
 }
-
-// ---------------------------------------------------------------- game session
 
 function openSession({ mode, n, seed, date }) {
   if (mode === 'trial') return { mode, n, state: createState(trialLevel(n)), log: [] };
   const saved = store.savedRun(mode);
-  const fits = saved && (mode === 'descent' || (mode === 'daily' ? saved.date === date : saved.seed === seed));
-  const restored = fits ? replay(saved.seed, saved.log) : null;
-  if (restored) return { mode, seed: saved.seed, date, state: restored, log: saved.log ? saved.log.split(' ') : [] };
-  const fresh = seed ?? (mode === 'daily' ? dailySeed(date) : newSeed());
-  return { mode, seed: fresh, date, state: startRun(fresh), log: [] };
+  const fits = saved && (mode === 'descent' || (mode === 'daily' ? saved.date === date : saved.options.seed === seed));
+  const restored = fits ? replay(saved.options, saved.log) : null;
+  if (restored) return { mode, options: saved.options, date, state: restored, log: saved.log ? saved.log.split(' ') : [] };
+  const options = mode === 'descent' ? { seed: newSeed(), ...chosen(), pool: boonPool(store.profile()) } : seededRun(seed ?? dailySeed(date));
+  return { mode, options, date, state: startRun(options), log: [] };
 }
 
 function stopGame() {
@@ -365,39 +279,67 @@ function stopGame() {
 function startGame(params) {
   stopGame();
   closeOverlay();
-  const session = { ...openSession(params), params, hash: location.hash, busy: false, buffered: null, armed: null, travel: null, travelTimer: 0, moves: 0 };
+  const session = {
+    ...openSession(params), params, hash: location.hash, busy: false, buffered: null, armed: null, travel: null, travelTimer: 0, moves: 0, warned: false,
+    heard: new Set(), feats: [],
+  };
   game = session;
   saveSession(session);
   showScreen('game');
   showFloor(session);
 }
 
+function modeName({ mode, date, options }) {
+  if (mode === 'daily') return store.dailyResult(date) ? 'Daily practice' : 'Daily';
+  if (mode === 'seed') return `Seed ${options.seed}`;
+  return options.tier ? TIERS[options.tier].name : 'Descent';
+}
+
 function showFloor(session) {
   const { state, mode } = session;
   setBiome(state.biome);
-  if (mode === 'trial') {
-    $('#title').textContent = state.name;
-    $('#subtitle').textContent = `Trial ${session.n} · par ${state.par}`;
-  } else {
-    $('#title').textContent = state.name;
-    const label = mode === 'daily' ? (store.dailyResult(session.date) ? 'Daily practice' : 'Daily') : mode === 'seed' ? `Seed ${session.seed}` : 'Descent';
-    $('#subtitle').textContent = `${label} · floor ${state.run.depth} of ${FLOORS}`;
-  }
-  const map = $('#map');
-  map.hidden = mode === 'trial';
-  $('#map-space').hidden = mode !== 'trial';
-  map.innerHTML = MAP_ICON;
-  map.setAttribute('aria-pressed', store.minimapOn());
+  $('#title').textContent = state.name;
+  $('#subtitle').textContent = mode === 'trial' ? `Trial ${session.n} · par ${state.par}` : `${modeName(session)} · floor ${state.run.depth} of ${FLOORS}`;
+  $('#build').style.visibility = mode === 'trial' ? 'hidden' : '';
+  $('#build').replaceChildren(art.icon(state.hero.kind, 38));
+  session.warned = false;
   view.start();
   view.load(state);
-  view.setMinimap(store.minimapOn() && mode !== 'trial');
   $('#hearts').textContent = '';
-  syncHud(session);
   hideToast();
+  syncHud(session);
   if (state.tip && !session.log.length) showToast(state.tip, true);
-  else if (mode !== 'trial' && !session.log.length && state.run.depth === 1) showToast('Swipe to step. Walk into foes to strike. Find the glowing stairs.', true);
-  if (state.status === 'choosing') showBoons(session);
-  else if (state.status === 'floorDone') showFloorCleared(session);
+  if (mode !== 'trial') {
+    noteFoes(state);
+    if (!state.turns && state.status === 'play') introduce(state);
+  }
+  if (state.status !== 'play') showNext(session);
+  else tips(session);
+}
+
+// Foes on this floor go into the field notes.
+function noteFoes(state) {
+  const profile = store.profile();
+  const fresh = [...new Set(state.mobs.filter((m) => !m.hidden).map((m) => m.kind))].filter((kind) => !profile.met.includes(kind));
+  if (!fresh.length) return;
+  profile.met.push(...fresh);
+  store.saveProfile();
+}
+
+// The name of the floor, large, for a moment.
+function introduce(state) {
+  const ruler = state.mobs.find((m) => RULERS.includes(m.kind));
+  const elite = state.reward === 'rare' && state.run.route.at(-1) === 'skull';
+  const twist = TWISTS[state.twist];
+  const words = ruler ? FOES[ruler.kind].text : twist ? `${twist.name}. ${twist.text}` : '';
+  const box = $('#intro');
+  box.innerHTML = `<small>${elite ? 'Champions · floor' : 'Floor'} ${state.run.depth}</small><b>${ruler ? FOES[ruler.kind].name : state.name}</b>${words ? `<small>${words}</small>` : ''}`;
+  box.getAnimations().forEach((a) => a.cancel());
+  box.animate(
+    [{ opacity: 0, transform: 'scale(1.25)' }, { opacity: 1, transform: 'none', offset: 0.12 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }],
+    { duration: words ? 2600 : 1500, easing: 'ease-out' },
+  );
+  if (ruler) audio.play('roar');
 }
 
 function showToast(text, isTip = false) {
@@ -412,6 +354,31 @@ function hideToast() {
   $('#toast').hidden = true;
 }
 $('#toast').addEventListener('click', hideToast);
+
+const near = (s, kind) => s.items.some((i) => i.kind === kind && Math.abs(i.x - s.hero.x) + Math.abs(i.y - s.hero.y) <= 2);
+// Each is said once, the first time it is about something in plain sight.
+const TIPS = [
+  ['start', () => true, 'Swipe to step. Walk into a foe to strike it and shove it back.'],
+  ['threat', (s) => s.threats.some((t) => t.damage && !t.wait && t.source !== 'spikes' && t.source !== 'fire'), 'Red tiles are hit next turn. Step off, or shove the attacker so it hits something else.'],
+  ['wait', (s) => s.threats.some((t) => t.wait), 'Dashed tiles are hit the turn after next. Time to get clear, or to push someone in.'],
+  ['free', (s) => s.free, 'A kill earns a free step. The foes stand still until you take it.'],
+  ['skill', (s) => runActions(s).some((a) => a.type === 'skill'), 'Skills burn ember, and kills bring more. Tap yours to see what it would do here, then swipe a way.'],
+  ['barrel', (s) => near(s, 'barrel'), 'Walk into a barrel to send it rolling. It blows up where it stops.'],
+  ['brazier', (s) => near(s, 'brazier'), 'Walk into a brazier to tip its coals ahead of you. Oil burns all at once.'],
+  ['spikes', (s) => s.tiles.includes('spikes'), 'Spikes come up every third turn. A foe shoved onto them is hurt at once.'],
+  ['pit', (s) => s.tiles.includes('pit') && s.mobs.length, 'Anything shoved into a pit is gone, unless it can fly.'],
+  ['cracked', (s) => s.tiles.includes('cracked'), 'Cracked stone breaks when a blast or a flying foe hits it. There is a chest behind this one.'],
+  ['cursed', (s) => near(s, 'cursed'), 'A cursed chest holds 10 gems, and company.'],
+];
+
+function tips(session) {
+  const { state, mode } = session;
+  if (mode === 'trial' || !$('#toast').hidden || state.status !== 'play' || state.cleared) return;
+  const tip = TIPS.find(([id, applies]) => applies(state) && store.firstTime(id));
+  if (!tip) return;
+  session.moves = 0;
+  showToast(tip[2], true);
+}
 
 // ---------------------------------------------------------------- HUD
 
@@ -446,7 +413,24 @@ function setCounter(id, value) {
   if (!reducedMotion()) el.parentElement.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' }], 240);
 }
 
-const gemText = ({ state, mode }) => (mode === 'trial' ? `${state.gemsGot}/${state.gemsTotal}` : number(state.run.gems + state.gems));
+function setEmber(ember, maxEmber) {
+  const box = $('#ember');
+  if (box.childElementCount !== maxEmber) {
+    box.textContent = '';
+    for (let i = 0; i < maxEmber; i++) box.append(document.createElement('i'));
+  }
+  [...box.children].forEach((pip, i) => pip.classList.toggle('on', i < ember));
+  box.classList.toggle('full', ember === maxEmber);
+  box.setAttribute('aria-label', `${ember} of ${maxEmber} ember`);
+}
+
+function setCombo(n, clock) {
+  const box = $('#combo');
+  box.hidden = n < 2;
+  if (n >= 2) box.innerHTML = `Chain <b>x${n}</b> ${'<i></i>'.repeat(clock)}`;
+}
+
+const gemText = ({ state, mode }) => (mode === 'trial' ? `${state.gemsGot}/${state.gemsTotal}` : number(state.hero.gems));
 
 function syncHud(session) {
   const { state, mode } = session;
@@ -458,158 +442,233 @@ function syncHud(session) {
   $('#turns').hidden = mode !== 'trial';
   setCounter('turns', state.turns);
   $('#turns').classList.toggle('over', mode === 'trial' && state.turns > state.par);
-  syncItems(session);
-  syncBoons(session);
+  $('#ember').hidden = !hero.skills.length;
+  setEmber(hero.ember, hero.maxEmber);
+  setCombo(state.combo, state.comboClock);
+  syncSlots(session);
+  syncWays(session);
+  syncHints(session);
 }
 
-function syncItems(session) {
-  const { state } = session;
-  const box = $('#items');
-  const carried = ITEMS.filter((item) => state.hero.inv[item] > 0);
-  const signature = carried.map((item) => `${item}${state.hero.inv[item]}`).join();
-  if (box.dataset.signature !== signature) {
-    box.dataset.signature = signature;
-    box.textContent = '';
-    for (const item of carried) {
-      const button = document.createElement('button');
-      button.className = 'slot';
-      button.dataset.item = item;
-      button.append(art.icon(item, 36));
-      button.insertAdjacentHTML('beforeend', `<small>${ITEM_NAMES[item]}</small><span class="count">${state.hero.inv[item]}</span>`);
-      button.addEventListener('click', () => useItem(item));
-      box.append(button);
+// With the floor quiet there is nothing left to fight, only a way down to choose.
+function syncWays({ state, mode }) {
+  const box = $('#ways');
+  const open = mode !== 'trial' && state.cleared && state.status === 'play';
+  $('#dock').hidden = open;
+  box.hidden = !open;
+  if (!open) return;
+  box.innerHTML = state.exits.map(({ gate }, i) => `<button class="way" data-way="${i}">${picture(gate, 44)}<span><b>${GATES[gate].name}</b><small>${GATES[gate].text}</small></span></button>`).join('');
+  paintPictures(box);
+}
+$('#ways').addEventListener('click', (event) => {
+  const el = event.target.closest('[data-way]');
+  if (el) leave(Number(el.dataset.way));
+});
+
+function leave(i) {
+  if (!ready()) return;
+  stopTravel();
+  disarm();
+  perform({ type: 'leave', i });
+}
+
+// Slots for skills and carried things. Every slot keeps its place, so the thumb learns where it is.
+function syncSlots(session) {
+  const { state, armed } = session;
+  const { hero } = state;
+  const legal = new Set((state.status === 'play' ? runActions(state) : []).map((a) => (a.type === 'skill' ? `skill${a.slot}` : a.item)));
+  const slotHtml = ({ key, icon, label, count, cost, plus, hint }) => {
+    if (count === 0) return '<span class="slot none"></span>';
+    const corner = cost === undefined ? `<span class="count">${count}</span>` : `<span class="cost">${'<i></i>'.repeat(cost) || 'free'}</span>`;
+    return `<button class="slot" data-key="${key}" aria-label="${label}">${picture(icon, cost === undefined ? 34 : 42)}<small>${label}${plus ? ' +' : ''}</small>${corner}<kbd>${hint}</kbd></button>`;
+  };
+  const paint = (box, slots) => {
+    const signature = JSON.stringify(slots);
+    if (box.dataset.signature !== signature) {
+      box.dataset.signature = signature;
+      box.innerHTML = slots.map(slotHtml).join('');
+      paintPictures(box);
     }
-  }
-  const legal = new Set(legalActions(state).map((a) => a.item));
-  for (const button of box.children) {
-    button.classList.toggle('useless', !legal.has(button.dataset.item));
-    button.classList.toggle('armed', session.armed === button.dataset.item);
-    button.setAttribute('aria-pressed', session.armed === button.dataset.item);
-  }
+    for (const el of box.querySelectorAll('[data-key]')) {
+      el.classList.toggle('useless', !legal.has(el.dataset.key));
+      el.classList.toggle('armed', armed?.key === el.dataset.key);
+      el.setAttribute('aria-pressed', armed?.key === el.dataset.key);
+    }
+  };
+  paint($('#skills'), hero.skills.map((skill, i) => ({
+    key: `skill${i}`, icon: skill.id, label: SKILLS[skill.id].name, cost: skillCost(state, skill), plus: skill.plus, hint: i + 1,
+  })));
+  paint($('#items'), CARRIED.map((item, i) => ({ key: item, icon: item, label: ITEMS[item].name.split(' ')[0], count: hero.inv[item], hint: i + 4 })));
 }
 
-function syncBoons({ state }) {
-  const box = $('#boons');
-  const boons = state.hero.boons;
-  if (box.dataset.signature === boons.join() && box.childElementCount === boons.length) return;
-  box.dataset.signature = boons.join();
-  box.textContent = '';
-  for (const id of boons) {
-    const button = document.createElement('button');
-    button.setAttribute('aria-label', BOONS[id].name);
-    button.append(art.icon(id, 30));
-    button.addEventListener('click', () => showToast(`${BOONS[id].name}: ${BOONS[id].text}`));
-    box.append(button);
+/**
+ * What an action would do before the foes answer, for drawing:
+ * {dir, to, tiles, path: [from, to], pushes: [{from, to, falls}], marks: [{x, y, damage, dies}], hurt}
+ */
+function outcome(state, action) {
+  const { events } = preview(state, action);
+  const { hero } = state;
+  const out = { dir: action.dx === undefined ? null : { dx: action.dx, dy: action.dy }, to: null, tiles: [], path: null, pushes: [], marks: [], hurt: 0 };
+  // A mimic must not be given away.
+  const marks = new Map(state.mobs.filter((m) => !m.hidden).map((m) => [m.id, { x: m.x, y: m.y, damage: 0, dies: false }]));
+  for (const e of events) {
+    const mark = marks.get(e.id);
+    if (e.type === 'hurt' && e.id === 0) out.hurt += e.amount;
+    else if (e.type === 'hurt' && mark) mark.damage += e.amount;
+    else if (e.type === 'die' && mark) mark.dies = true;
+    else if (e.type === 'move' && e.id === 0) {
+      if (e.how !== 'step') out.path = [e.from, e.to];
+      if (e.how !== 'shove') out.to = e.to;
+    } else if (e.type === 'move') out.pushes.push({ id: e.id, from: e.from, to: e.to });
+    else if (e.type === 'fall' && mark) {
+      const push = out.pushes.find((p) => p.id === e.id);
+      if (push) Object.assign(push, { to: e.at, falls: true });
+      else out.pushes.push({ id: e.id, from: { x: mark.x, y: mark.y }, to: e.at, falls: true });
+    } else if (e.type === 'explode' || e.type === 'fire') out.tiles.push(...e.tiles);
+    else if (e.type === 'skill') {
+      out.tiles.push(...e.tiles);
+      if (e.id === 'bolt' || e.id === 'lure') out.to = e.tiles.at(-1);
+    } else if (e.type === 'roll') out.path = [e.from, e.to];
+    else if (e.type === 'throw') Object.assign(out, { path: [{ x: hero.x, y: hero.y }, e.path.at(-1)], to: e.path.at(-1) });
   }
+  // A tile named twice would be painted twice as strong.
+  out.tiles = [...new Map(out.tiles.map((t) => [t.y * state.w + t.x, t])).values()];
+  out.marks = [...marks.values()].filter((m) => m.damage || m.dies);
+  return out;
+}
+
+// What walking into the things beside the hero would do.
+function syncHints({ state }) {
+  const options = [];
+  for (const [dx, dy] of state.status === 'play' ? DIRS : []) {
+    const [x, y] = [state.hero.x + dx, state.hero.y + dy];
+    const mob = state.mobs.some((m) => m.x === x && m.y === y && !m.dug && !m.hidden);
+    const thing = state.items.some((i) => i.x === x && i.y === y && (i.kind === 'barrel' || i.kind === 'brazier'));
+    const action = { type: 'move', dx, dy };
+    if ((mob || thing) && isLegal(state, action)) options.push(outcome(state, action));
+  }
+  view.setHints(options);
 }
 
 // Sends a picked-up thing from the board to its place in the HUD.
-function fly(kind, at, target) {
-  if (!target || reducedMotion()) return;
+function fly(kind, at, target, delay = 0) {
+  if (reducedMotion()) return;
   const from = view.screenOf(at.x, at.y);
   const box = target.getBoundingClientRect();
   if (!box.width) return;
-  const icon = art.icon(kind, 34);
+  const icon = art.icon(kind, 30);
   $('#flyers').append(icon);
-  const move = (x, y, k) => `translate(${x - 17}px, ${y - 17}px) scale(${k})`;
-  const to = [box.left + box.width / 2, box.top + box.height / 2];
+  const move = (x, y, k) => `translate(${x - 15}px, ${y - 15}px) scale(${k})`;
+  const side = (Math.random() - 0.5) * 50;
   icon.animate(
     [
-      { transform: move(from.x, from.y, 1) },
-      { transform: move(from.x, from.y - 34, 1.4), offset: 0.3 },
-      { transform: move(...to, 0.7) },
+      { transform: move(from.x, from.y, 0.6) },
+      { transform: move(from.x + side, from.y - 30, 1.3), offset: 0.35 },
+      { transform: move(box.left + box.width / 2, box.top + box.height / 2, 0.6) },
     ],
-    { duration: 520, easing: 'cubic-bezier(0.5, 0, 0.6, 1)' },
+    { duration: 480, delay, easing: 'cubic-bezier(0.5, 0, 0.6, 1)', fill: 'backwards' },
   ).onfinish = () => icon.remove();
 }
 
-const slotOf = (item) => $(`#items [data-item="${item}"]`) ?? $('#items');
+const slotOf = (key) => $(`#items [data-key="${key}"]`) ?? $('#items');
+
+const SOUNDS = {
+  block: 'ward', clang: 'clang', heavy: 'thud', crash: 'thud', fall: 'fall', ignite: 'ignite', fire: 'burn', roll: 'roll', tip: 'ignite', lit: 'tick',
+  gust: 'gust', chain: 'chain', dig: 'burrow', ward: 'hex', reveal: 'bite', rage: 'roar', shoot: 'knife', explode: 'bomb', slam: 'bomb', free: 'free', bribe: 'coin',
+  floorDone: 'stairs', dead: 'death', win: 'victory', boon: 'boon', clear: 'clear', dusk: 'raise', destroy: 'thud', revive: 'unlock', quick: 'free',
+  attack: 'hit', heal: 'heal', die: 'kill', throw: 'knife', spawn: 'raise', pay: 'gem',
+};
+const MOVE_SOUNDS = { blink: 'blink', shove: 'shove', charge: 'dash', leap: 'whirl', erupt: 'erupt', leave: 'dash' };
+const HEAVY_BLOWS = ['leap', 'slam', 'gust', 'dive', 'chain'];
 
 // Sound, buzz and HUD changes, in step with the animation.
 function onEvent(session, event) {
   if (game !== session) return;
-  const { state } = session;
+  const { state, heard } = session;
+  const { hero } = state;
+  const hearts = (hp) => setHearts(hp, hero.maxHp, hero.shield);
+  // The same noise from six foes at once is still one noise.
+  const sound = (name, arg) => {
+    if (heard.has(name)) return;
+    heard.add(name);
+    setTimeout(() => heard.delete(name), 45);
+    audio.play(name, arg);
+  };
+  if (SOUNDS[event.type]) sound(SOUNDS[event.type]);
   switch (event.type) {
     case 'move':
-      if (event.id === 0) audio.play(event.how === 'blink' ? 'blink' : 'step');
-      else if (event.how === 'charge') audio.play('door');
+      if (MOVE_SOUNDS[event.how]) sound(MOVE_SOUNDS[event.how]);
+      else if (event.how === 'step' && event.id === 0) sound('step');
       break;
     case 'attack':
-      audio.play('hit');
       if (event.id === 0) audio.buzz(12);
       break;
+    case 'crash':
+      audio.buzz(18);
+      break;
     case 'hurt':
+      if (event.by === 'spikes') sound('impale');
       if (event.id !== 0) break;
-      audio.play('hurt');
+      sound('hurt');
       audio.buzz([40, 30, 60]);
-      setHearts(event.hp, state.hero.maxHp, state.hero.shield);
+      hearts(event.hp);
       break;
     case 'heal':
-      audio.play('heal');
-      setHearts(event.hp, state.hero.maxHp, state.hero.shield);
+    case 'revive':
+      hearts(event.hp);
       break;
     case 'block':
-      audio.play('bump');
-      setHearts(state.hero.hp, state.hero.maxHp, state.hero.shield);
+      hearts(hero.hp);
       break;
-    case 'revive':
-      audio.play('boon');
-      setHearts(event.hp, state.hero.maxHp, state.hero.shield);
+    case 'combo':
+      if (event.n >= 2) sound('combo', event.n);
+      setCombo(event.n, 3);
       break;
-    case 'die':
-      audio.play('kill');
+    case 'ember':
+      for (let i = 0; i < event.amount; i++) fly('ember', event.at, $('#ember'), i * 70);
+      setEmber(event.ember, hero.maxEmber);
+      if (event.ember === hero.maxEmber) sound('emberFull');
+      else sound('ember', Math.max(1, event.ember));
+      break;
+    case 'pay':
+      if (session.mode !== 'trial') for (let i = 0; i < Math.min(6, event.amount); i++) fly('gem', event.at, $('#gems'), i * 45);
       break;
     case 'pickup': {
       const { kind } = event.item;
-      const sound = { gem: 'gem', key: 'key', heart: 'item' }[kind] ?? 'item';
-      audio.play(sound);
+      if (kind === 'gem' || kind === 'hoard') {
+        if (session.mode === 'trial') fly('gem', event.at, $('#gems'));
+        break;
+      }
+      sound(kind === 'key' ? 'key' : 'item');
       audio.buzz(8);
-      syncHud(session);
-      const target = kind === 'gem' ? $('#gems') : kind === 'key' ? $('#keys') : kind === 'heart' ? $('#hearts') : slotOf(kind);
-      fly(kind, event.at, target);
+      syncSlots(session);
+      fly(kind, event.at, kind === 'key' ? $('#keys') : kind === 'heart' ? $('#hearts') : slotOf(kind));
       break;
     }
     case 'open':
       if (event.tile === 'chest') {
-        audio.play('chest');
-        syncHud(session);
-        const loot = event.loot === 'gems' ? 'gem' : event.loot;
-        showToast(event.loot === 'gems' ? 'The chest held 3 gems!' : event.loot === 'key' ? 'The chest held a key!' : `The chest held a ${ITEM_NAMES[loot].toLowerCase()}!`);
-        fly(loot, event.at, loot === 'gem' ? $('#gems') : loot === 'key' ? $('#keys') : slotOf(loot));
-      } else if (event.tile === 'shrine') audio.play('boon');
-      else {
-        audio.play('door');
-        syncHud(session);
-      }
+        sound('chest');
+        syncSlots(session);
+        showToast(event.loot === 'gems' ? 'The chest held 5 gems!' : `The chest held a ${event.loot === 'key' ? 'key' : ITEMS[event.loot].name.toLowerCase()}!`);
+        if (event.loot !== 'gems') fly(event.loot, event.at, event.loot === 'key' ? $('#keys') : slotOf(event.loot));
+      } else sound(event.tile === 'cursed' ? 'curse' : 'door');
       break;
     case 'use':
-      if (event.item === 'potion') audio.play('potion');
-      else if (event.item === 'frost') audio.play('frost');
-      else if (event.item !== 'blink') audio.play('knife');
+      if (event.item === 'potion' || event.item === 'frost') sound(event.item);
       break;
-    case 'shoot':
-      audio.play('knife');
+    case 'skill':
+      sound(event.id);
+      audio.buzz(20);
       break;
     case 'explode':
     case 'slam':
-      audio.play('bomb');
       audio.buzz(60);
       break;
     case 'telegraph':
-      audio.play('tick');
-      break;
-    case 'floorDone':
-      audio.play('stairs');
+      sound(HEAVY_BLOWS.includes(event.kind) ? 'tension' : 'tick');
       break;
     case 'dead':
-      audio.play('death');
       audio.buzz([80, 60, 160]);
-      break;
-    case 'win':
-      audio.play('victory');
-      break;
-    case 'boon':
-      audio.play('boon');
       break;
     default:
   }
@@ -619,28 +678,20 @@ function onEvent(session, event) {
 
 const ready = () => game && overlay.hidden && game.state.status === 'play';
 
-// Plays one action. While a turn is still animating, the newest action waits its turn.
+// Plays one action on the board. While a turn is still animating, the newest action waits its turn.
 async function perform(action) {
   const session = game;
-  if (!session || !overlay.hidden) return;
+  if (!session) return;
   if (session.busy) {
     session.buffered = action;
+    view.hurry();
     return;
   }
   const { state } = session;
-  if (state.status !== 'play' && action.type !== 'boon') return;
-  if (!isLegal(state, action)) {
-    if (action.type === 'move') {
-      view.nudge(action.dx, action.dy);
-      audio.play('bump');
-      if (state.tiles[(state.hero.y + action.dy) * state.w + state.hero.x + action.dx] === 'locked') showToast('Locked. Find a key.');
-    }
-    stopTravel();
-    return;
-  }
+  if (!runActions(state).some((a) => tokenOf(a) === tokenOf(action))) return refuse(session, action);
+  if (action.type === 'move' && leavesTooSoon(session, action)) return;
   session.busy = true;
-  const events = act(state, action);
-  session.log.push(tokenOf(action));
+  const events = advance(session, action);
   if (++session.moves === 4 && $('#toast').dataset.tip === 'true') hideToast();
   // Settle the outcome before animating, so leaving mid-animation loses nothing.
   const result = settle(session, events);
@@ -651,17 +702,54 @@ async function perform(action) {
   if (state.status !== 'play') {
     session.buffered = null;
     stopTravel();
-    if (state.status === 'choosing') showBoons(session);
-    else if (result) later(session, state.status === 'floorDone' ? 500 : 900, () => showResult(session, result));
-    else if (state.status === 'floorDone') later(session, 500, () => showFloorCleared(session));
+    const pause = state.status === 'choosing' ? (action.type === 'reroll' ? 0 : 650) : state.status === 'floorDone' ? 450 : 1100;
+    later(session, pause, () => (result ? showResult(session, result) : showNext(session)));
     return;
   }
-  if (events.some((e) => e.type === 'hurt' && e.id === 0)) stopTravel();
-  if (session.buffered) {
-    const next = session.buffered;
+  announceFeats(session);
+  if (events.some((e) => e.type === 'hurt' && e.id === 0)) {
     session.buffered = null;
-    perform(next);
-  } else travelOn(session);
+    stopTravel();
+    if (state.hero.hp === 1) audio.play('heartbeat');
+  }
+  if (session.buffered) {
+    const queued = session.buffered;
+    session.buffered = null;
+    perform(queued);
+  } else if (session.travel) travelOn(session);
+  else tips(session);
+}
+
+// One step of the run, written into its log.
+function advance(session, action) {
+  const { state, events } = play(session.state, action);
+  session.state = state;
+  session.log.push(tokenOf(action));
+  return events;
+}
+
+function refuse(session, action) {
+  const { state } = session;
+  stopTravel();
+  if (action.type !== 'move') return;
+  view.nudge(action.dx, action.dy);
+  audio.play('bump');
+  const tile = state.tiles[(state.hero.y + action.dy) * state.w + state.hero.x + action.dx];
+  if (tile === 'locked') showToast('Locked. Find a key.');
+  if (tile === 'stairs') showToast('Barred, until every foe is down.');
+}
+
+// Walking out on a fight costs the boon, so that takes a second push.
+function leavesTooSoon(session, { dx, dy }) {
+  const { state } = session;
+  const { hero } = state;
+  if (!state.reward || state.cleared || session.warned || state.tiles[(hero.y + dy) * state.w + hero.x + dx] !== 'stairs') return false;
+  session.warned = true;
+  stopTravel();
+  view.nudge(dx, dy);
+  audio.play('bump');
+  showToast('Leave now and you get no boon. Step again to go.');
+  return true;
 }
 
 function later(session, ms, fn) {
@@ -673,10 +761,22 @@ function later(session, ms, fn) {
   }, ms);
 }
 
-// What struck the blow that emptied the last heart.
 function killerOf(events) {
   const by = events.find((e) => e.type === 'dead')?.by;
-  return KILLERS[by] ?? ['The deep claimed you.', null];
+  return { by, text: KILLERS[by] ?? 'The deep claimed you.' };
+}
+
+// Banks a run that is over, however it ended.
+function closeBooks(mode, state, date) {
+  const won = state.status === 'won';
+  const score = runScore(state);
+  const first = mode === 'daily' && !store.dailyResult(date);
+  const record = score > store.bestScore();
+  const spoils = endRun(store.profile(), state);
+  store.recordRun(score, won);
+  if (first) store.recordDaily(date, { score, floor: state.run.depth, won });
+  store.clearRun(mode);
+  return { score, won, record, practice: mode === 'daily' && !first, ...spoils };
 }
 
 // Records a finished trial or run. Returns what the result sheet needs, or null if play goes on.
@@ -690,26 +790,37 @@ function settle(session, events) {
     }
     return state.status === 'dead' ? { killer: killerOf(events) } : null;
   }
-  if (state.status !== 'dead' && state.status !== 'won') {
-    saveSession(session);
-    return null;
+  countBoons(events);
+  if (state.status === 'dead') return { ...closeBooks(mode, state, session.date), killer: killerOf(events) };
+  if (state.status === 'won') return closeBooks(mode, state, session.date);
+  if (events.some((e) => e.type === 'clear')) {
+    session.feats = checkFeats(store.profile(), state);
+    store.saveProfile();
   }
-  const won = state.status === 'won';
-  const score = runScore(state);
-  const first = mode === 'daily' && !store.dailyResult(session.date);
-  const record = score > store.bestScore();
-  store.recordRun(score, won);
-  if (first) store.recordDaily(session.date, { score, floor: state.run.depth, won });
-  store.clearRun(mode);
-  return { score, won, record, practice: mode === 'daily' && !first, killer: won ? null : killerOf(events) };
+  saveSession(session);
+  return null;
 }
 
+function countBoons(events) {
+  const { taken } = store.profile();
+  for (const e of events) if (e.type === 'boon') taken[e.id] = (taken[e.id] ?? 0) + 1;
+  store.saveProfile();
+}
+
+function announceFeats(session) {
+  if (!session.feats.length) return;
+  const names = session.feats.map((id) => (FEATS[id].hero ? `${HEROES[FEATS[id].hero].name} will go down for you now` : `${FEATS[id].name}, ${FEATS[id].gems} gems for the den`));
+  session.feats = [];
+  audio.play('unlock');
+  showToast(`Feat done: ${names.join('; ')}.`);
+}
 
 function swipe(dx, dy) {
   if (!ready()) return;
   stopTravel();
-  if (game.armed) throwItem(dx, dy);
-  else perform({ type: 'move', dx, dy });
+  if (game.armed?.aimed) return release(dx, dy);
+  disarm();
+  perform({ type: 'move', dx, dy });
 }
 
 function press() {
@@ -721,22 +832,28 @@ function press() {
 function tap(x, y) {
   if (!ready()) return;
   const session = game;
-  const { state } = session;
+  const { state, armed } = session;
   const dx = x - state.hero.x;
   const dy = y - state.hero.y;
-  if (session.armed) {
+  if (armed) {
+    if (!armed.aimed) return release();
     if (!dx && !dy) return disarm();
-    return Math.abs(dx) > Math.abs(dy) ? throwItem(Math.sign(dx), 0) : throwItem(0, Math.sign(dy));
+    return Math.abs(dx) > Math.abs(dy) ? release(Math.sign(dx), 0) : release(0, Math.sign(dy));
   }
+  const way = state.cleared ? state.exits.findIndex((e) => e.x === x && e.y === y) : -1;
+  if (way >= 0) return leave(way);
   if (!dx && !dy) return perform({ type: 'wait' });
   if (Math.abs(dx) + Math.abs(dy) === 1) return perform({ type: 'move', dx, dy });
+  const mob = state.mobs.find((m) => m.x === x && m.y === y && !m.hidden);
+  if (mob) {
+    const affix = AFFIXES[mob.affix];
+    return showToast(`${affix ? `${affix.name} ` : ''}${FOES[mob.kind].name}: ${FOES[mob.kind].text}${affix ? ` ${affix.text}` : ''}`);
+  }
   if (session.busy || !pathStep(state, x, y)) return;
-  session.travel = { x, y, known: visibleMobs(state) };
+  session.travel = { x, y, foes: state.mobs.length };
   view.setMarker(session.travel);
   travelStep(session);
 }
-
-const visibleMobs = (state) => new Set(state.mobs.filter((m) => !m.hidden && state.visible[m.y * state.w + m.x]).map((m) => m.id));
 
 function travelStep(session) {
   const { travel, state } = session;
@@ -747,19 +864,16 @@ function travelStep(session) {
   view.setMarker(session.travel);
 }
 
-// Keeps walking unless something new has come into view or a foe is close.
+// Keeps walking unless a foe is close or the hero stands in the way of a blow.
 function travelOn(session) {
   const { travel, state } = session;
-  if (!travel) return;
   const { hero } = state;
-  const alarm = [...visibleMobs(state)].some((id) => {
-    const mob = state.mobs.find((m) => m.id === id);
-    return !travel.known.has(id) || Math.abs(mob.x - hero.x) + Math.abs(mob.y - hero.y) <= 2;
-  });
+  const alarm = state.mobs.some((m) => !m.hidden && Math.abs(m.x - hero.x) + Math.abs(m.y - hero.y) <= 2)
+    || state.threats.some((t) => t.damage && t.x === hero.x && t.y === hero.y) || state.mobs.length > travel.foes;
   if (alarm || (hero.x === travel.x && hero.y === travel.y)) return stopTravel();
   view.setMarker(travel);
   clearTimeout(session.travelTimer);
-  session.travelTimer = setTimeout(() => travelStep(session), 20);
+  session.travelTimer = setTimeout(() => travelStep(session), 10);
 }
 
 function stopTravel() {
@@ -769,63 +883,107 @@ function stopTravel() {
   view.setMarker(null);
 }
 
-// Where each direction would send a thrown or blinking item, found by trying it on a copy.
-function aimPreview(state, item) {
-  const options = [];
-  for (const [dx, dy] of DIRS) {
-    const action = { type: 'use', item, dx, dy };
-    if (!isLegal(state, action)) continue;
-    const events = act(structuredClone(state), action);
-    const seen = (t) => state.seen[t.y * state.w + t.x];
-    if (item === 'blink') {
-      const move = events.find((e) => e.type === 'move' && e.id === 0);
-      options.push({ to: move.to, blast: [] });
-    } else {
-      const path = events.find((e) => e.type === 'throw').path.filter(seen);
-      if (!path.length) continue;
-      const to = path.at(-1);
-      const blast = item === 'bomb'
-        ? [-1, 0, 1].flatMap((j) => [-1, 0, 1].map((i) => ({ x: to.x + i, y: to.y + j })))
-        : [];
-      options.push({ to, blast: blast.filter((t) => t.x >= 0 && t.y >= 0 && t.x < state.w && t.y < state.h && seen(t)) });
-    }
-  }
-  return { item, options };
-}
+// ---------------------------------------------------------------- aiming
 
-function useItem(item) {
-  if (!ready()) return;
+function arm(key) {
   const session = game;
   stopTravel();
-  if (session.armed === item) return disarm();
-  disarm();
+  if (session.busy) view.finish();
   const { state } = session;
-  if (AIMED.includes(item)) {
-    if (session.busy) view.finish();
-    const preview = aimPreview(state, item);
-    if (!preview.options.length) return showToast('No room to use that here.');
-    session.armed = item;
-    view.setAim(preview);
-    showToast(`${ITEM_NAMES[item]}: swipe or tap a direction.`);
-  } else if (isLegal(state, { type: 'use', item })) perform({ type: 'use', item });
-  else showToast(item === 'potion' ? 'Already at full health.' : 'No foes in sight.');
-  syncItems(session);
+  const slot = key.startsWith('skill') ? Number(key.slice(5)) : null;
+  const skill = slot === null ? null : state.hero.skills[slot];
+  const base = skill ? { type: 'skill', slot } : { type: 'use', item: key };
+  const aimed = skill ? SKILLS[skill.id].aim : AIMED_ITEMS.includes(key);
+  const actions = (aimed ? DIRS.map(([dx, dy]) => ({ ...base, dx, dy })) : [base]).filter((a) => isLegal(state, a));
+  if (!actions.length) {
+    audio.play('deny');
+    return showToast(whyNot(state, skill, key));
+  }
+  const aim = { color: AIM_COLORS[skill?.id ?? key], options: key === 'potion' ? [] : actions.map((a) => outcome(state, a)), dir: null };
+  session.armed = { key, base, aimed, aim };
+  view.setAim(aim);
+  audio.play('tap');
+  const { name, text } = skill ? SKILLS[skill.id] : ITEMS[key];
+  showToast(`${name}: ${text} ${aimed ? 'Swipe or tap a direction.' : 'Tap again to use it.'}`, true);
+  syncSlots(session);
 }
 
-function throwItem(dx, dy) {
-  const item = game.armed;
-  const action = { type: 'use', item, dx, dy };
+function whyNot(state, skill, key) {
+  if (skill) {
+    const cost = skillCost(state, skill);
+    if (state.hero.ember < cost) return `Not enough ember. ${SKILLS[skill.id].name} costs ${cost}. Kills bring more.`;
+    return skill.id === 'heave' ? 'Stand next to a foe to heave it.' : 'Nothing for that to do from here.';
+  }
+  if (key === 'potion') return state.hero.boons.includes('hunger') ? 'Red Hunger lets nothing else heal you.' : 'Already at full health.';
+  return key === 'frost' ? 'No foes in sight.' : 'No room to use that here.';
+}
+
+function release(dx, dy) {
+  const { base, aimed } = game.armed;
+  const action = aimed ? { ...base, dx, dy } : base;
   if (!isLegal(game.state, action)) return audio.play('bump');
   disarm();
   perform(action);
 }
 
 function disarm() {
-  if (!game) return;
+  if (!game?.armed) return;
   game.armed = null;
   view.setAim(null);
-  if ($('#toast').dataset.tip !== 'true') hideToast();
-  syncItems(game);
+  hideToast();
+  syncSlots(game);
+}
+
+function pressSlot(key) {
+  if (!ready()) return;
+  const { armed } = game;
+  if (armed?.key !== key) {
+    disarm();
+    arm(key);
+  } else if (armed.aimed) disarm();
+  else release();
+}
+
+// A slot can be tapped, or dragged towards where it should go.
+for (const box of [$('#skills'), $('#items')]) {
+  let drag = null;
+  const lean = (event) => {
+    const [dx, dy] = [event.clientX - drag.x, event.clientY - drag.y];
+    if (Math.hypot(dx, dy) < 26) return null;
+    return Math.abs(dx) > Math.abs(dy) ? { dx: Math.sign(dx), dy: 0 } : { dx: 0, dy: Math.sign(dy) };
+  };
+  box.addEventListener('pointerdown', (event) => {
+    const el = event.target.closest('[data-key]');
+    if (!el || event.button > 0) return;
+    drag = { id: event.pointerId, key: el.dataset.key, x: event.clientX, y: event.clientY, moved: false };
+    box.setPointerCapture(event.pointerId);
+  });
+  box.addEventListener('pointermove', (event) => {
+    if (event.pointerId !== drag?.id || !ready()) return;
+    const dir = lean(event);
+    if (dir && !drag.moved) {
+      drag.moved = true;
+      if (game.armed?.key !== drag.key) {
+        disarm();
+        arm(drag.key);
+      }
+    }
+    if (drag.moved && game.armed) game.armed.aim.dir = dir;
+  });
+  box.addEventListener('pointerup', (event) => {
+    if (event.pointerId !== drag?.id) return;
+    const { key, moved } = drag;
+    const dir = lean(event);
+    drag = null;
+    if (!moved) return pressSlot(key);
+    if (!ready() || !game.armed) return;
+    if (dir) release(dir.dx, dir.dy);
+    else disarm();
+  });
+  box.addEventListener('pointercancel', () => {
+    drag = null;
+    disarm();
+  });
 }
 
 function wait() {
@@ -834,13 +992,10 @@ function wait() {
   disarm();
   perform({ type: 'wait' });
 }
-$('#wait').addEventListener('click', wait);
-
-$('#map').addEventListener('click', () => {
-  store.toggleMinimap();
-  view.setMinimap(store.minimapOn());
-  $('#map').setAttribute('aria-pressed', store.minimapOn());
-});
+// A second finger never makes a click, so this goes by the press; a click with no press behind it is from the keyboard.
+$('#wait').addEventListener('pointerdown', (event) => event.button || wait());
+$('#wait').addEventListener('click', (event) => event.detail || wait());
+$('#build').addEventListener('click', showBuild);
 
 const KEYS = {
   ArrowUp: [0, -1], ArrowRight: [1, 0], ArrowDown: [0, 1], ArrowLeft: [-1, 0],
@@ -850,23 +1005,32 @@ let lastKey = 0;
 
 document.addEventListener('keydown', (event) => {
   if (!game || event.metaKey || event.ctrlKey || event.altKey) return;
-  if (event.key === 'Escape') {
+  const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  if (key === 'Escape') {
     if (game.armed) disarm();
     else if (overlay.hidden) showPause();
     else if (overlay.querySelector('[data-action="resume"]')) closeOverlay();
     return;
   }
+  if (!overlay.hidden) {
+    // Number keys pick from a sheet of cards.
+    const card = overlay.querySelectorAll('.card')[Number(key) - 1];
+    if (card && !event.repeat) card.click();
+    return;
+  }
   if (!ready()) return;
-  const dir = KEYS[event.key.length === 1 ? event.key.toLowerCase() : event.key];
-  const item = [...$('#items').children][Number(event.key) - 1]?.dataset.item;
-  const waiting = event.key === ' ' || event.key === '.';
-  if (!dir && !item && !waiting) return;
+  const dir = KEYS[key];
+  const slot = /^[1-8]$/.test(key) ? (key < 4 ? `skill${key - 1}` : CARRIED[key - 4]) : key === 'Enter' ? game.armed?.key : null;
+  const waiting = key === ' ' || key === '.';
+  if (!dir && !slot && !waiting && key !== 'b') return;
   event.preventDefault();
-  if (event.repeat && (item || performance.now() - lastKey < 130)) return;
+  if (event.repeat && (slot || performance.now() - lastKey < 130)) return;
   lastKey = performance.now();
   if (dir) swipe(...dir);
   else if (waiting) wait();
-  else useItem(item);
+  else if (key === 'b') showBuild();
+  else if (!$('#ways').hidden && $(`[data-way="${key - 1}"]`)) leave(key - 1);
+  else if ($(`[data-key="${slot}"]`)) pressSlot(slot);
 });
 
 // ---------------------------------------------------------------- overlays
@@ -874,10 +1038,12 @@ document.addEventListener('keydown', (event) => {
 function openOverlay(html, actions, kind = '') {
   overlay.innerHTML = `<div class="sheet ${kind}" role="dialog" aria-modal="true">${html}</div>`;
   overlay.hidden = false;
+  overlay.scrollTop = 0;
   overlay.onclick = (event) => {
-    const button = event.target.closest('[data-action]');
-    if (button) actions[button.dataset.action]?.(button);
+    const el = event.target.closest('[data-action]');
+    if (el) actions[el.dataset.action]?.(el);
   };
+  paintPictures(overlay);
 }
 
 function closeOverlay() {
@@ -885,8 +1051,6 @@ function closeOverlay() {
   overlay.innerHTML = '';
   overlay.onclick = null;
 }
-
-const button = (action, label, kind = '') => `<button class="btn ${kind}" data-action="${action}">${label}</button>`;
 
 function showPause() {
   const session = game;
@@ -896,21 +1060,28 @@ function showPause() {
   hideToast();
   const { mode } = session;
   const soundLabel = () => (store.isMuted() ? 'Sound & buzz: off' : 'Sound & buzz: on');
-  const scored = mode === 'daily' && !store.dailyResult(session.date) && session.log.length;
   openOverlay(
     `<h2>Paused</h2>
      ${mode === 'trial' ? '' : '<p>Your run is saved after every turn.</p>'}
      ${button('resume', 'Resume', 'primary')}
-     ${button('restart', mode === 'descent' ? 'Abandon and start anew' : 'Restart')}
-     ${scored ? '<p><small>Restarting ends today’s scored run.</small></p>' : ''}
+     ${mode === 'trial' ? button('restart', 'Restart') : button('giveup', 'End this run')}
      ${button('sound', soundLabel())}
      ${button('quit', mode === 'trial' ? 'Trials' : 'Save and quit', 'ghost')}`,
     {
       resume: closeOverlay,
-      restart: () => {
-        if (scored) store.recordDaily(session.date, { score: runScore(session.state), floor: session.state.run.depth, won: false });
-        if (mode !== 'trial') store.clearRun(mode);
-        startGame(session.params);
+      restart: () => startGame(session.params),
+      // A run cannot be got back, so that takes a second tap. One not yet begun is nothing to put on record.
+      giveup: (el) => {
+        if (!session.log.length) {
+          store.clearRun(mode);
+          return go('');
+        }
+        if (!el.dataset.sure) {
+          el.dataset.sure = true;
+          el.textContent = 'Tap again to end it';
+          return;
+        }
+        showResult(session, { ...closeBooks(mode, session.state, session.date), killer: { text: 'You turned back.' } });
       },
       sound: (el) => {
         store.toggleMuted();
@@ -922,43 +1093,136 @@ function showPause() {
 }
 $('#pause').addEventListener('click', showPause);
 
-function showBoons(session) {
-  const { state } = session;
-  const cards = state.choices
-    .map((id, i) => `<button class="card" data-action="pick" data-id="${id}" style="animation-delay:${0.08 + i * 0.09}s"><span></span><span><b>${BOONS[id].name}</b><small>${BOONS[id].text}</small></span></button>`)
-    .join('');
-  openOverlay(`<h2>The shrine wakes</h2><p>Choose one boon.</p>${cards}`, {
-    pick: (el) => {
-      closeOverlay();
-      perform({ type: 'boon', id: el.dataset.id });
-    },
+const line = (icon, title, text, kind = '') => `<div class="line ${kind}">${picture(icon, 44)}<span><b>${title}</b><small>${text}</small></span></div>`;
+
+function showBuild() {
+  if (!ready()) return;
+  const { hero } = game.state;
+  stopTravel();
+  disarm();
+  const boons = [...new Set(hero.boons)].map((id) => {
+    const n = hero.boons.filter((other) => other === id).length;
+    return line(id, `${BOONS[id].name}${n > 1 ? ` x${n}` : ''}`, BOONS[id].text);
   });
-  for (const card of overlay.querySelectorAll('.card')) card.firstChild.replaceWith(art.icon(card.dataset.id, 60));
+  openOverlay(
+    `<h2>${HEROES[hero.kind].name}</h2>
+     <p>${HEROES[hero.kind].knack}</p>
+     ${hero.skills.map(({ id, plus }) => line(id, `${SKILLS[id].name}${plus ? ' +' : ''}`, `${SKILLS[id].text}${plus ? ` ${SKILLS[id].plus}` : ''}`)).join('')}
+     ${boons.join('') || '<p>No boons yet. Clear a floor to choose one.</p>'}
+     ${button('resume', 'Back to it', 'primary')}`,
+    { resume: closeOverlay },
+  );
 }
 
-function showFloorCleared(session) {
+// Whatever comes after the board has gone quiet: a boon, a stop or the next floor.
+function showNext(session) {
+  if ($('#toast').dataset.tip === 'true') hideToast();
+  const { status } = session.state;
+  if (status === 'choosing') showOffer(session);
+  else if (status === 'stop') showStop(session);
+  else if (status === 'floorDone') descend(session);
+}
+
+function descend(session) {
+  advance(session, { type: 'descend' });
+  saveSession(session);
+  closeOverlay();
+  if (session.state.status === 'stop') showStop(session);
+  else showFloor(session);
+}
+
+const purse = ({ hero }) => `<div class="purse"><span>${picture('heart', 22)}${hero.hp}/${hero.maxHp}</span>${gems(hero.gems)}</div>`;
+
+function showOffer(session) {
   const { state } = session;
-  const next = descentFloor(session.seed, state.run.depth + 1);
-  const biomes = { crypt: 'The Crypt', cavern: 'The Glowcap Cavern', ember: 'The Ember Depths' };
-  const boss = state.run.depth + 1 === FLOORS;
+  const cost = rerollCost(state);
+  const act = (action) => {
+    closeOverlay();
+    perform(action);
+  };
   openOverlay(
-    `<h2>Floor ${state.run.depth} cleared</h2>
-     <p>Score <b>${number(runScore(state))}</b></p>
-     <div class="portrait"></div>
-     <p>Next: <b>${next.name}</b><br>${boss ? 'The Cinder King is waiting.' : biomes[next.biome]}</p>
-     ${button('down', 'Descend', 'primary')}
-     ${button('quit', 'Save and quit', 'ghost')}`,
+    `<h2>${state.offer.rare ? 'A rare find' : `Floor ${state.run.depth} is quiet`}</h2>
+     ${purse(state)}
+     ${state.choices.map((id, i) => boonCard(id, { attributes: `data-action="pick" data-id="${id}" style="animation-delay:${0.06 + i * 0.08}s"` })).join('')}
+     <div class="pair">
+       ${button('reroll', `Look again ${gems(cost)}`, '', state.hero.gems >= cost ? '' : 'disabled')}
+       ${button('skip', `Leave them, take ${gems(SKIP_GEMS)}`)}
+     </div>`,
     {
-      down: () => {
-        closeOverlay();
-        session.state = nextFloor(session.state);
-        saveSession(session);
-        showFloor(session);
+      pick: (el) => act({ type: 'boon', id: el.dataset.id }),
+      reroll: () => {
+        audio.play('coin');
+        act({ type: 'reroll' });
       },
-      quit: () => go(''),
+      skip: () => act({ type: 'skip' }),
     },
   );
-  overlay.querySelector('.portrait').append(art.icon(boss ? 'king' : { crypt: 'skeleton', cavern: 'wisp', ember: 'ram' }[next.biome], 96));
+}
+
+const STOPS = {
+  market: 'Everything has a price. Most of it is fair.', hearth: 'Warm hands. Choose one.', forge: 'The anvil is hot. Choose one.',
+  altar: 'It does not take gems.', vault: 'Open as many as you dare. One of them bites, and then the rest slam shut.',
+};
+
+// What a stop has on offer: [picture, title, words].
+function describe({ kind, id, gain, loot }, open) {
+  if (kind === 'chest') {
+    if (!open) return ['chest', 'Shut tight', ''];
+    return loot.kind === 'bite' ? ['mimic', 'It bit you!', `${loot.gain} hearts gone.`] : describe(loot, true);
+  }
+  switch (kind) {
+    case 'boon': return [id, BOONS[id].name, BOONS[id].text + (gain ? ` Comes with ${gain} gems.` : '')];
+    case 'item': return [id, ITEMS[id].name, ITEMS[id].text];
+    case 'skill': return [id, `Learn ${SKILLS[id].name}`, SKILLS[id].text];
+    case 'temper': return [id, `Temper ${SKILLS[id].name}`, SKILLS[id].plus];
+    case 'heal': return ['potion', 'Rest', `Heal ${gain} hearts.`];
+    case 'heart': return ['heart', 'A stouter heart', `${gain} more heart, and it comes full.`];
+    case 'wick': return ['ember', 'A longer wick', `Hold ${gain} more ember, and fill up now.`];
+    default: return ['gem', `${gain} gems`, ''];
+  }
+}
+
+function costOf({ cost = {} }) {
+  if (cost.gems) return gems(cost.gems);
+  if (cost.maxHp) return `<span class="blood">${picture('heart', 20)}${cost.maxHp} heart, for good</span>`;
+  return cost.hp ? `<span class="blood">${picture('heart', 20)}${cost.hp} hearts</span>` : '';
+}
+
+function stopCard(state, option, i) {
+  const open = option.done || option.closed;
+  const [icon, title, text] = describe(option, open);
+  const { rarity, fam } = (option.kind === 'boon' && BOONS[option.id]) || {};
+  const tone = RARITIES[rarity] ?? '';
+  return `<button class="card ${tone} ${option.done ? 'spent' : option.closed ? 'closed' : ''}" data-action="take" data-i="${i}" ${canTake(state, i) ? '' : 'disabled'}>
+    ${picture(icon, state.stop.gate === 'vault' ? 64 : 48)}
+    <span>${tone ? `<em>${tone}${rarity ? ` · ${FAMILIES[fam]}` : ''}</em>` : ''}<b>${title}</b>${text ? `<small>${text}</small>` : ''}${option.done || option.cost?.gems ? '' : costOf(option)}</span>${option.cost?.gems && !option.done ? costOf(option) : ''}</button>`;
+}
+
+function showStop(session, scroll = 0) {
+  const { state } = session;
+  const { gate, options, many } = state.stop;
+  const waiting = !many && options.some((o, i) => canTake(state, i));
+  openOverlay(
+    `<div class="stop-head">${picture(gate, 52)}<span><h2>${GATES[gate].name}</h2><p>${STOPS[gate]}</p></span></div>
+     ${purse(state)}
+     <div class="offers ${gate}">${options.map((option, i) => stopCard(state, option, i)).join('')}</div>
+     ${button('on', state.run.depth + 1 === FLOORS ? 'Down to the last floor' : 'Go on down', waiting ? '' : 'primary')}`,
+    {
+      take: (el) => {
+        const option = options[Number(el.dataset.i)];
+        const events = advance(session, { type: 'take', i: Number(el.dataset.i) });
+        countBoons(events);
+        saveSession(session);
+        const bit = events.some((e) => e.type === 'bite');
+        if (bit) audio.buzz([40, 30, 60]);
+        audio.play(bit ? 'bite' : gate === 'altar' ? 'curse' : { boon: 'boon', chest: 'chest', heal: 'heal', item: 'buy' }[option.kind] ?? 'unlock');
+        showStop(session, overlay.scrollTop);
+      },
+      on: () => descend(session),
+    },
+    options.some((o) => o.done) ? 'still' : '',
+  );
+  overlay.scrollTop = scroll;
 }
 
 async function share(text, el) {
@@ -993,9 +1257,12 @@ function embers() {
 }
 
 function showResult(session, result) {
+  hideToast();
   if (session.mode === 'trial') showTrialResult(session, result);
   else showRunResult(session, result);
 }
+
+const portraitOf = ({ by }) => (by ? `<div class="portrait">${picture(KILLER_ICONS[by] ?? (FOES[by] ? by : 'doom'), 96)}</div>` : '');
 
 function showTrialResult(session, { stars, killer }) {
   const { n, state } = session;
@@ -1005,13 +1272,12 @@ function showTrialResult(session, { stars, killer }) {
     levels: () => back('#trials'),
   };
   if (killer) {
-    openOverlay(`<h2>Your light went out</h2><div class="portrait"></div><p>${killer[0]}</p>${button('retry', 'Try again', 'primary')}${button('levels', 'Trials', 'ghost')}`, actions, 'lost');
-    addPortrait(killer[1]);
+    openOverlay(`<h2>Your light went out</h2>${portraitOf(killer)}<p>${killer.text}</p>${button('retry', 'Try again', 'primary')}${button('levels', 'Trials', 'ghost')}`, actions, 'lost');
     return;
   }
   const check = (on, text) => `<li class="${on ? 'on' : ''}">${on ? '✓' : '·'} ${text}</li>`;
   openOverlay(
-    `<h2>${n === TRIAL_COUNT ? 'All trials done!' : 'Trial complete!'}</h2>
+    `<h2>${n === TRIAL_COUNT ? 'The last trial, done!' : 'Trial complete!'}</h2>
      <div class="stars">${'<span>★</span>'.repeat(3)}</div>
      <ul class="checks">
        ${check(true, 'Reached the stairs')}
@@ -1036,38 +1302,48 @@ function showTrialResult(session, { stars, killer }) {
   if (stars === 3) embers();
 }
 
-function addPortrait(kind) {
-  const box = overlay.querySelector('.portrait');
-  if (kind) box.append(art.icon(kind, 96));
-  else box.remove();
-}
+// How most of the foes went, for the end of the tale.
+const WAYS = {
+  crash: 'against walls', pit: 'down pits', fire: 'by fire', blast: 'in blasts', foe: 'by each other', spikes: 'on spikes', hero: 'by hand', skill: 'by skill', knife: 'by knife',
+};
+const waysOf = (tally) => Object.keys(WAYS).filter((k) => tally[k]).sort((a, b) => tally[b] - tally[a]).slice(0, 3).map((k) => `${tally[k]} ${WAYS[k]}`).join(', ');
 
-function showRunResult(session, { score, won, record, practice, killer }) {
-  const { mode, state, seed, date } = session;
-  const link = `${location.origin === 'null' ? location.href.split('#')[0] : location.origin + location.pathname}#seed=${seed}`;
-  const summary = won ? 'beat the Cinder King' : `reached floor ${state.run.depth} of ${FLOORS}`;
-  let note = record ? '<b>New best!</b>' : store.bestScore() ? `Best ${number(store.bestScore())}` : '';
-  if (mode === 'daily') {
-    note = practice ? `Practice run. Today’s score is ${number(store.dailyResult(date).score)}.` : `${store.dailyStreak()}-day streak`;
-  }
+function showRunResult(session, { score, won, record, practice, killer, bank, feats, tier }) {
+  const { mode, state, options, date } = session;
+  const { hero, run } = state;
+  const { kills, turns, tally } = totals(state);
+  const link = `${location.origin === 'null' ? location.href.split('#')[0] : location.origin + location.pathname}#seed=${options.seed}`;
+  const summary = `${won ? 'got to the bottom' : `reached floor ${run.depth} of ${FLOORS}`} as ${HEROES[run.hero].name}`;
+  let note = record ? '<b>New best!</b>' : `Best ${number(store.bestScore())}`;
+  if (mode === 'daily') note = practice ? `Practice. Today’s score is ${number(store.dailyResult(date).score)}.` : `${store.dailyStreak()}-day streak`;
+  const news = feats.map((id) => {
+    const { name, text, hero: opened, gems: pay } = FEATS[id];
+    return opened ? line(opened, name, `${HEROES[opened].name} will go down for you now.`, 'news') : line('gem', name, `${text} ${pay} gems for the den.`, 'news');
+  });
+  if (tier) news.push(line('skull', TIERS[tier].name, `A harder Descent is open. ${TIERS[tier].text}`, 'news'));
   openOverlay(
-    `<h2>${won ? 'The King has fallen!' : 'Your light went out'}</h2>
-     <div class="portrait"></div>
-     <p>${won ? 'Emberdeep is quiet at last.' : `${killer[0]}<br>Floor ${state.run.depth} of ${FLOORS} · ${state.name}`}</p>
-     <div class="final">0</div><small>score</small>
-     <p>${note}</p>
-     ${button('again', mode === 'descent' ? 'New run' : 'Play again', 'primary')}
-     ${mode === 'descent' ? '' : button('share', 'Share')}
+    `<h2>${won ? 'The deep is quiet' : killer.by ? 'Your light went out' : 'Back in the daylight'}</h2>
+     ${won ? `<div class="portrait">${picture(run.hero, 96)}</div>` : portraitOf(killer)}
+     <p>${won ? 'You brought down its ruler and came back up.' : `${killer.text}<br>Floor ${run.depth} of ${FLOORS} · ${state.name}`}</p>
+     <div class="final">0</div><small class="note">score · ${note}</small>
+     ${news.join('')}
+     <div class="build">${[...hero.skills.map((k) => k.id), ...hero.boons].map((id) => picture(id, 34)).join('')}</div>
+     <p class="tale">${plural(kills, 'foe')} felled in ${plural(turns, 'turn')}${kills ? `: ${waysOf(tally)}` : ''}.${tally.bestCombo > 1 ? ` Best chain x${tally.bestCombo}.` : ''}</p>
+     <p>${gems(bank)} for the den</p>
+     ${button('again', mode === 'descent' ? 'Go again' : 'Play again', 'primary')}
+     <div class="pair">${mode === 'descent' ? button('setup', 'Change hero') : button('share', 'Share')}${button('den', 'The den')}</div>
      ${button('home', 'Home', 'ghost')}`,
     {
       again: () => startGame(session.params),
+      setup: () => go('#setup', true),
+      den: () => go('#den', true),
       share: (el) => share(mode === 'daily' ? `Emberdeep Daily ${date}: I ${summary}, ${number(score)} points` : `Emberdeep: I ${summary}, ${number(score)} points. Try it: ${link}`, el),
       home: () => go(''),
     },
     won ? 'won' : 'lost',
   );
-  addPortrait(won ? 'hero' : killer[1]);
   if (won) embers();
+  if (news.length) audio.play('unlock');
   const sheet = overlay.firstChild;
   const final = sheet.querySelector('.final');
   const start = performance.now();

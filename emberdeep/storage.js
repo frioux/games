@@ -1,29 +1,55 @@
 // Everything persisted lives under one localStorage key. Missing, blocked or corrupt storage is ignored.
+import { newProfile } from './progress.js';
+
 const KEY = 'emberdeep.v1';
+// Bumped whenever the rules change so much that a run half played could not go on.
+const RULES = 2;
 
 const data = {
+  rules: RULES,
   muted: false,
-  minimap: true,
   trials: {},
   best: 0,
+  oldBest: 0, // the best score under the first rules, which counted differently
   wins: 0,
   runs: {},
   daily: { results: {}, lastDate: null, streak: 0 },
+  profile: newProfile(),
+  loadout: { hero: 'keeper', tier: 0, keepsake: 'none' },
+  tips: [],
 };
 
 const object = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
 const count = (value) => (Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
+const words = (value) => (Array.isArray(value) ? value.filter((v) => typeof v === 'string') : []);
+const counts = (value) => Object.fromEntries(Object.entries(object(value)).filter(([, n]) => Number.isFinite(n) && n >= 0));
+
+function read(saved) {
+  const old = saved.rules !== RULES;
+  data.muted = saved.muted === true;
+  data.trials = Object.fromEntries(Object.entries(object(saved.trials)).filter(([, best]) => count(object(best).stars)));
+  data.best = old ? 0 : count(saved.best);
+  data.oldBest = old ? count(saved.best) : count(saved.oldBest);
+  data.wins = count(saved.wins);
+  data.runs = old ? {} : object(saved.runs);
+  const daily = object(saved.daily);
+  data.daily = { results: object(daily.results), lastDate: typeof daily.lastDate === 'string' ? daily.lastDate : null, streak: count(daily.streak) };
+  const profile = object(saved.profile);
+  data.profile = {
+    gems: count(profile.gems), feats: words(profile.feats), bought: words(profile.bought), won: counts(profile.won),
+    life: counts(profile.life), met: words(profile.met), taken: counts(profile.taken),
+  };
+  data.loadout = { ...data.loadout, ...object(saved.loadout) };
+  data.tips = words(saved.tips);
+  // Whoever beat the King before keeps the credit: his feats, and the next tier.
+  if (old && data.wins) {
+    data.profile.feats = ['wick', 'hollow'];
+    data.profile.won = { keeper: 0 };
+  }
+}
 
 try {
-  const saved = object(JSON.parse(localStorage.getItem(KEY)));
-  data.muted = saved.muted === true;
-  data.minimap = saved.minimap !== false;
-  data.trials = object(saved.trials);
-  data.best = count(saved.best);
-  data.wins = count(saved.wins);
-  data.runs = object(saved.runs);
-  const daily = object(saved.daily);
-  data.daily = { results: object(daily.results), lastDate: daily.lastDate ?? null, streak: count(daily.streak) };
+  read(object(JSON.parse(localStorage.getItem(KEY))));
 } catch {
   // Unreadable storage: start fresh.
 }
@@ -36,15 +62,28 @@ function save() {
   }
 }
 
-export const isMuted = () => data.muted;
-export function toggleMuted() {
-  data.muted = !data.muted;
+/** The profile of progress.js. Change it, then call saveProfile. */
+export const profile = () => data.profile;
+export const saveProfile = save;
+
+/** What the last Descent set out with: {hero, tier, keepsake}. */
+export const loadout = () => data.loadout;
+export function setLoadout(next) {
+  data.loadout = { ...data.loadout, ...next };
   save();
 }
 
-export const minimapOn = () => data.minimap;
-export function toggleMinimap() {
-  data.minimap = !data.minimap;
+/** True the first time only. */
+export function firstTime(tip) {
+  if (data.tips.includes(tip)) return false;
+  data.tips.push(tip);
+  save();
+  return true;
+}
+
+export const isMuted = () => data.muted;
+export function toggleMuted() {
+  data.muted = !data.muted;
   save();
 }
 
@@ -56,6 +95,7 @@ export function recordTrial(n, stars, turns) {
 }
 
 export const bestScore = () => data.best;
+export const oldBestScore = () => data.oldBest;
 export const wins = () => data.wins;
 export function recordRun(score, won) {
   data.best = Math.max(data.best, score);
@@ -63,10 +103,10 @@ export function recordRun(score, won) {
   save();
 }
 
-/** A saved run is {seed, date?, log, depth}, one per slot: 'descent', 'daily' and 'seed'. */
+/** A saved run is {options (see startRun), date?, log, depth}, one per slot: 'descent', 'daily' and 'seed'. */
 export function savedRun(slot) {
   const run = data.runs[slot];
-  return run && typeof run.seed === 'string' && typeof run.log === 'string' ? run : null;
+  return run && typeof run.options?.seed === 'string' && typeof run.log === 'string' ? run : null;
 }
 export function saveRun(slot, run) {
   data.runs[slot] = run;

@@ -1,12 +1,13 @@
 // Emberdeep: the hand-made Trials. Fixed loadouts, no boons, one new idea at a time.
+// The first chapter teaches the deep, the second how to throw it at people.
 //
-// Legend: # wall  T torch  . floor  + door  L locked door  > stairs  ^ spikes  o pit  % cracked wall  @ start
-// Mobs:   s slime  b bat  k skeleton  a archer  r ram  w wisp  p spark  m mimic
-// Items:  * gem  h heart  $ key  c chest  P potion  B bomb  K knife  J blink  F frost
+// Legend: # wall  T torch  . floor  + door  L locked door  > stairs  ^ spikes  o pit  % cracked wall  ~ oil  @ start
+// Mobs:   s slime  b bat  k skeleton  a archer  r ram  w wisp  p spark  m mimic  d shieldbearer  i imp  u brute
+// Items:  * gem  h heart  $ key  c chest  P potion  B bomb  K knife  J blink  F frost  Q barrel  I brazier
 
 const TILES = { '#': 'wall', T: 'torch', '.': 'floor', '+': 'door', L: 'locked', '>': 'stairs', '^': 'spikes', o: 'pit', '%': 'cracked' };
-const MOBS = { s: 'slime', b: 'bat', k: 'skeleton', a: 'archer', r: 'ram', w: 'wisp', p: 'spark', m: 'mimic' };
-const ITEMS = { '*': 'gem', h: 'heart', $: 'key', c: 'chest', P: 'potion', B: 'bomb', K: 'knife', J: 'blink', F: 'frost' };
+const MOBS = { s: 'slime', b: 'bat', k: 'skeleton', a: 'archer', r: 'ram', w: 'wisp', p: 'spark', m: 'mimic', d: 'shield', i: 'imp', u: 'brute' };
+const ITEMS = { '*': 'gem', h: 'heart', $: 'key', c: 'chest', P: 'potion', B: 'bomb', K: 'knife', J: 'blink', F: 'frost', Q: 'barrel', I: 'brazier' };
 
 const TRIALS = [
   {
@@ -26,8 +27,8 @@ const TRIALS = [
     ],
   },
   {
-    name: 'Slime Alley', par: 48, biome: 'crypt',
-    tip: 'Walk into a foe to strike it. Slimes only move every other turn.',
+    name: 'Slime Alley', par: 45, biome: 'crypt',
+    tip: 'Walk into a foe to strike it and shove it back. A wall behind it hurts it more.',
     map: [
       '#########',
       '#>..#..*#',
@@ -43,7 +44,7 @@ const TRIALS = [
     ],
   },
   {
-    name: 'Lock and Key', par: 59, biome: 'crypt',
+    name: 'Lock and Key', par: 57, biome: 'crypt',
     tip: 'Doors open as you walk in. Locked doors want a key.',
     map: [
       'TTTT#TTTT',
@@ -94,8 +95,8 @@ const TRIALS = [
     ],
   },
   {
-    name: 'Line of Fire', par: 35, biome: 'crypt',
-    tip: 'Archers aim, then shoot. Step off the red line — or let a friend stand in it.',
+    name: 'Line of Fire', par: 36, biome: 'crypt',
+    tip: 'Archers aim, then shoot. Step off the red line, or let one of their friends stand in it.',
     map: [
       'TT#T#T#TT',
       '#*a...#>#',
@@ -111,7 +112,7 @@ const TRIALS = [
     ],
   },
   {
-    name: 'Thick Skull', par: 35, biome: 'crypt',
+    name: 'Thick Skull', par: 32, biome: 'crypt',
     tip: 'A ram charges in a straight line. Dodge, and let the wall do the work.',
     map: [
       'TT#T#T#TT',
@@ -145,7 +146,7 @@ const TRIALS = [
     ],
   },
   {
-    name: 'Big Bang', par: 53, biome: 'cavern',
+    name: 'Big Bang', par: 50, biome: 'cavern',
     tip: 'Bombs fly three tiles and burst wide. Stand well back.',
     loadout: { inv: { bomb: 4 } },
     map: [
@@ -163,7 +164,7 @@ const TRIALS = [
     ],
   },
   {
-    name: 'Cutpurse', par: 44, biome: 'crypt',
+    name: 'Cutpurse', par: 41, biome: 'crypt',
     tip: 'A thrown knife strikes the first foe in its path.',
     loadout: { inv: { knife: 3 } },
     map: [
@@ -199,7 +200,7 @@ const TRIALS = [
     ],
   },
   {
-    name: 'Cold Snap', par: 53, biome: 'cavern',
+    name: 'Cold Snap', par: 57, biome: 'cavern',
     tip: 'Frost stops every foe you can see. Spend it when it counts.',
     loadout: { inv: { frost: 1 } },
     map: [
@@ -217,7 +218,7 @@ const TRIALS = [
     ],
   },
   {
-    name: 'Through the Walls', par: 76, biome: 'crypt',
+    name: 'Through the Walls', par: 72, biome: 'crypt',
     tip: 'Wisps drift through stone, but slowly. Strike them even inside a wall.',
     map: [
       'TTTT#TTTT',
@@ -234,7 +235,7 @@ const TRIALS = [
     ],
   },
   {
-    name: 'Not a Chest', par: 40, biome: 'crypt',
+    name: 'Not a Chest', par: 53, biome: 'crypt',
     tip: 'Some chests bite. A mimic snaps where you stand, so step away.',
     loot: ['key', 'potion', 'bomb'],
     map: [
@@ -252,7 +253,7 @@ const TRIALS = [
     ],
   },
   {
-    name: 'Heart of the Deep', par: 68, biome: 'ember',
+    name: 'Heart of the Deep', par: 56, biome: 'ember',
     tip: 'Everything you have learned, all at once. Good luck, little lantern.',
     loadout: { inv: { knife: 1 } },
     map: [
@@ -269,21 +270,224 @@ const TRIALS = [
       '#########',
     ],
   },
+  {
+    name: 'Mind the Gap', par: 31, biome: 'crypt', sealed: true,
+    tip: 'Every blow shoves. Shove them down the pits. The stairs open when every foe is down.',
+    map: [
+      'TT#T#T#TT',
+      '#*.....>#',
+      '#.o.k.o.#',
+      '#.......#',
+      '#..k.o..#',
+      '#.o....*#',
+      '#....k..#',
+      '#..o..o.#',
+      '#.......#',
+      '#*..@...#',
+      '#########',
+    ],
+  },
+  {
+    name: 'Between Two Stones', par: 38, biome: 'crypt', sealed: true,
+    tip: 'A foe driven into a wall, or into another foe, is hurt far worse.',
+    map: [
+      'TTTT#TTTT',
+      '#*..>..*#',
+      '#.#.k.#.#',
+      '#..k.k..#',
+      '#.#...#.#',
+      '#...#...#',
+      '#.#.k.#.#',
+      '#.......#',
+      '#*..@..*#',
+      '#########',
+    ],
+  },
+  {
+    name: 'Friendly Fire', par: 37, biome: 'crypt', sealed: true,
+    tip: 'Foes hurt each other too. Stand so that one is in the way of another.',
+    map: [
+      'TT#T#T#TT',
+      '#a..>..a#',
+      '#.......#',
+      '#..k.k..#',
+      '#*.#.#.*#',
+      '#...r...#',
+      '#.#...#.#',
+      '#.......#',
+      '#*..@..*#',
+      '#########',
+    ],
+  },
+  {
+    name: 'Roll Out the Barrel', par: 32, biome: 'cavern', sealed: true,
+    tip: 'Walk into a barrel to send it rolling. It blows up where it stops.',
+    map: [
+      'TT#T#T#TT',
+      '#*..>..*#',
+      '#.k.k.k.#',
+      '#.......#',
+      '#...#...#',
+      '#.Q.k.Q.#',
+      '#...*...#',
+      '#...Q...#',
+      '#.......#',
+      '#*..@...#',
+      '#########',
+    ],
+  },
+  {
+    name: 'Hot Coals', par: 34, biome: 'ember', sealed: true,
+    tip: 'Walk into a brazier to tip its coals. Oil burns all at once.',
+    map: [
+      '#########',
+      '#*..>..*#',
+      '#.k~~~k.#',
+      '#..~s~..#',
+      '#..~~~..#',
+      '#.#.~.#.#',
+      '#...I...#',
+      '#.......#',
+      '#*..@..*#',
+      '#########',
+    ],
+  },
+  {
+    name: 'A Good Throw', par: 39, biome: 'crypt', sealed: true,
+    tip: 'Heave hurls a foe 4 tiles. It costs ember, and kills give ember back.',
+    loadout: { maxHp: 6, ember: 2, skills: [{ id: 'heave', plus: false }] },
+    map: [
+      'TT#T#T#TT',
+      '#*..>..*#',
+      '#.u...k.#',
+      '#..o.o..#',
+      '#.k...k.#',
+      '#...#...#',
+      '#.k...d.#',
+      '#..o.o..#',
+      '#*..@..*#',
+      '#########',
+    ],
+  },
+  {
+    name: 'Straight Through', par: 25, biome: 'cavern', sealed: true,
+    tip: 'Dash rushes 3 tiles, through foes and over pits. Swipe the skill, then a direction.',
+    loadout: { ember: 4, skills: [{ id: 'dash', plus: false }] },
+    map: [
+      '#########',
+      '#*.ooo.>#',
+      '#.kooo..#',
+      '#...o...#',
+      '#ook.koo#',
+      '#ooo.ooo#',
+      '#...k...#',
+      '#.o...o.#',
+      '#*..@..*#',
+      '#########',
+    ],
+  },
+  {
+    name: 'Trading Places', par: 30, biome: 'crypt', sealed: true,
+    tip: 'Swap with a foe and it takes what was meant for you.',
+    loadout: { ember: 3, skills: [{ id: 'swap', plus: false }] },
+    map: [
+      'TT#T#T#TT',
+      '#*..>..*#',
+      '#...a...#',
+      '#.#...#.#',
+      '#.r...r.#',
+      '#.#.#.#.#',
+      '#...d...#',
+      '#.......#',
+      '#*..@..*#',
+      '#########',
+    ],
+  },
+  {
+    name: 'On the Hook', par: 31, biome: 'cavern', sealed: true,
+    tip: 'Hook drags a foe in a straight line. Mind what lies between you.',
+    loadout: { ember: 3, skills: [{ id: 'hook', plus: false }] },
+    map: [
+      '#########',
+      '#a..>..a#',
+      '#.......#',
+      '#ooo.ooo#',
+      '#*..k..*#',
+      '#.o.#.o.#',
+      '#.k...k.#',
+      '#.o...o.#',
+      '#*..@..*#',
+      '#########',
+    ],
+  },
+  {
+    name: 'False Light', par: 37, biome: 'crypt', sealed: true,
+    tip: 'Foes will always go for a lure first. Set it where they will hurt each other.',
+    loadout: { ember: 4, skills: [{ id: 'lure', plus: false }] },
+    map: [
+      'TT#T#T#TT',
+      '#*..>..*#',
+      '#.a...a.#',
+      '#...k...#',
+      '#.#...#.#',
+      '#r.....r#',
+      '#.#.^.#.#',
+      '#.......#',
+      '#*..@..*#',
+      '#########',
+    ],
+  },
+  {
+    name: 'Face to Face', par: 37, biome: 'crypt', sealed: true,
+    tip: 'A shield stops blows from the front, but nothing stops a pit, a wall or a flame.',
+    map: [
+      'TT#T#T#TT',
+      '#*..>..*#',
+      '#.d...d.#',
+      '#.o.d.o.#',
+      '#...#...#',
+      '#.^...^.#',
+      '#..d.d..#',
+      '#.......#',
+      '#*..@..*#',
+      '#########',
+    ],
+  },
+  {
+    name: 'Everything Burns', par: 34, biome: 'ember', sealed: true,
+    tip: 'Cinder Bolt lights a line of 4 tiles. Look around before you use it.',
+    loadout: { maxHp: 6, ember: 3, skills: [{ id: 'bolt', plus: false }], inv: { bomb: 1 } },
+    map: [
+      'TT#T#T#TT',
+      '#*..>..*#',
+      '#.Qi.iQ.#',
+      '#..~~~..#',
+      '#.k~u~k.#',
+      '#.#~~~#.#',
+      '#...~...#',
+      '#.Q...I.#',
+      '#*..@..*#',
+      '#########',
+    ],
+  },
 ];
 
 export const TRIAL_COUNT = TRIALS.length;
+/** Where the second chapter begins (1-based). */
+export const SECOND_CHAPTER = 16;
 
 /** Trial `n` (1-based) as a level for createState. */
 export function trialLevel(n) {
   const { map, loot = [], loadout, ...trial } = TRIALS[n - 1];
   const w = map[0].length;
-  const level = { ...trial, seed: `trial${n}`, w, h: map.length, tiles: [], mobs: [], items: [], light: 12, loadout };
+  const level = { ...trial, seed: `trial${n}`, w, h: map.length, tiles: [], mobs: [], items: [], oil: [], light: 12, loadout };
   let chests = 0;
   map.join('').split('').forEach((char, i) => {
     const at = { x: i % w, y: Math.floor(i / w) };
     if (char === '@') level.start = at;
     if (MOBS[char]) level.mobs.push({ kind: MOBS[char], ...at });
     if (ITEMS[char]) level.items.push({ kind: ITEMS[char], ...at, ...(char === 'c' && { loot: loot[chests++] }) });
+    if (char === '~') level.oil.push(i);
     level.tiles.push(TILES[char] ?? 'floor');
   });
   return level;
