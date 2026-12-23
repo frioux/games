@@ -598,6 +598,11 @@ body[data-mode='paused'] #paused .card { pointer-events: auto; }
 #paused-mutations { margin-top: 8px; list-style: none; text-align: left; font-size: 0.85rem; font-weight: 600; line-height: 1.25; }
 #paused-mutations li { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 #paused-mutations canvas { flex: none; }
+#paused-controls { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(58, 39, 24, 0.4); text-align: left; }
+#paused-controls h3 { color: var(--moss); font-size: 0.9rem; font-weight: 800; text-align: center; }
+#paused-controls dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; margin-top: 6px; font-size: 0.8rem; line-height: 1.25; }
+#paused-controls dt { font-size: inherit; opacity: 1; text-transform: none; letter-spacing: normal; }
+#paused-controls dd { font-family: var(--font); font-size: inherit; font-weight: 600; }
 
 /* Short screens, such as a phone on its side. */
 @media (max-height: 560px) {
@@ -630,7 +635,8 @@ body[data-mode='paused'] #paused .card { pointer-events: auto; }
   #toast { top: calc(var(--safe-top) + 112px); }
 }
 
-@media (max-height: 640px) {
+/* The pause card, controls and all, reaches up to where these are. */
+@media (max-height: 900px) {
   body[data-mode='paused'] :is(#hud, #side-info) { display: none; }
 }
 

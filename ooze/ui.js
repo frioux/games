@@ -26,6 +26,8 @@ const TOAST_FOR = 1.8;
 const TIP_FOR = 3.6;
 const LUNGE_FROM = 12; // seconds into somebody's very first run that the lunge is brought up
 const CALLOUT_FOR = 1.7;
+const DOUBLE_TAP = 300; // milliseconds from one tap to the next that lunges
+const DOUBLE_TAP_REACH = 50; // and how far apart, in CSS pixels, they may land
 const BEHIND_TITLE = 'garden-cat';
 const OPENS_RUNS = 'garden-bed'; // passing this opens the Long Ooze and the daily
 const KEYS = {
@@ -52,6 +54,7 @@ let pointer = null; // { id, x, y } while a finger or button is down
 let lunging = null; // what to tell the next tick about lunging: true, or a way to go
 let picking = null; // which of the mutations on offer the next tick is to take
 let tapped = null; // a press too short to have been seen by a tick
+let lastTap = null; // { at, x, y } of a press that the next may double
 const held = new Set();
 let ending = null; // seconds still to watch before the result
 let banked = {}; // what of this run's meals the field guide already has
@@ -289,7 +292,7 @@ function prepare(kept = null) {
   ending = null;
   toasts = [];
   toastLeft = 0;
-  pointer = tapped = lunging = picking = trayed = null;
+  pointer = tapped = lastTap = lunging = picking = trayed = null;
   held.clear();
   wasReady = true;
   $('toast').classList.remove('on');
@@ -430,12 +433,13 @@ function restart() {
 
 function pause() {
   held.clear();
-  pointer = tapped = lunging = null;
+  pointer = tapped = lastTap = lunging = null;
   putAway();
   paintPaused();
   sure = false;
   $('restart').textContent = run.type === 'long' ? 'Give up this run' : 'Restart';
   paintSide();
+  $('paused').querySelector('.card').scrollTop = 0;
   show('paused');
 }
 
@@ -943,7 +947,7 @@ function tip(id, text) {
 function teach() {
   if (toastLeft > 0 || toasts.length || calloutLeft > 0) return;
   if (game.offer) return tip('tray', roomy.matches ? 'Mutations: press 1, 2 or 3 to take one' : 'Mutations: tap to take, hold to read');
-  if (game.goal.type !== 'thrift' && game.time > LUNGE_FROM && !store.hasLunged()) return tip('lunge', 'The round button lunges: fast, but it costs you');
+  if (game.goal.type !== 'thrift' && game.time > LUNGE_FROM && !store.hasLunged()) return tip('lunge', 'Double tap to lunge: fast, but it costs you');
   if (game.streak === 3 && !game.frenzy) return tip('streak', 'Keep eating: a full ring starts a frenzy');
   if (game.nextPick && canMutate(game) && game.player.r > game.lastPick * 1.08 && game.time > 4) return tip('change', 'Fill the green bar to earn a mutation');
   if (game.things.some((t) => t.gold && !view.onScreen(t.x, t.y))) tip('gold', 'The yellow arrow points to a golden treat');
@@ -1199,10 +1203,16 @@ canvas.addEventListener('pointerdown', (event) => {
   if (mode !== 'playing') return;
   // A second finger lunges towards where it lands.
   if (pointer) {
+    lastTap = null;
     lunge(wayTo(event.clientX, event.clientY));
     return;
   }
   steer(event);
+  // So does a second tap, soon after and near the first. A third starts over.
+  const tap = { at: performance.now(), x: event.clientX, y: event.clientY };
+  const double = lastTap && tap.at - lastTap.at <= DOUBLE_TAP && Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) <= DOUBLE_TAP_REACH;
+  lastTap = double ? null : tap;
+  if (double) lunge(wayTo(tap.x, tap.y));
 });
 // On release, so that the contents do not appear under a finger still down.
 canvas.addEventListener('pointerup', () => {
