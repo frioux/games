@@ -6,7 +6,7 @@ export const PALETTE = [
   { name: 'Peak', light: '#b6ffc9', base: '#2fd66a', dark: '#0d7a3a' }, // triangle
   { name: 'Gem', light: '#e2bcff', base: '#a855f7', dark: '#5b1aa6' }, // diamond
   { name: 'Spark', light: '#fff3a8', base: '#ffc921', dark: '#b36b00' }, // star
-  { name: 'Comb', light: '#b5fbff', base: '#14cfd6', dark: '#06727f' }, // hexagon
+  { name: 'Comb', light: '#ffc2ec', base: '#ff4fc3', dark: '#a3126f' }, // hexagon
 ];
 
 const SHAPES = [
