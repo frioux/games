@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1030"/><stop offset="0.45" stop-color="#27305f"/><stop offset="1" stop-color="#0c3a4c"/></linearGradient>
+    <radialGradient id="glow"><stop offset="0" stop-color="#ffe27a" stop-opacity="0.9"/><stop offset="1" stop-color="#ffe27a" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="180" height="180" fill="url(#sky)"/>
+  <circle cx="146" cy="30" r="13" fill="#fff4c8"/>
+  <!-- the causeway -->
+  <path d="M62 0H118L172 180H8Z" fill="#4a5070"/>
+  <path d="M62 0H74L44 180H8Z" fill="#c9954a" opacity="0.55"/>
+  <path d="M106 0H118L172 180H136Z" fill="#2f8f8f" opacity="0.6"/>
+  <!-- the Murk -->
+  <g fill="#6b3fa8">
+    <ellipse cx="80" cy="22" rx="7" ry="8"/><ellipse cx="97" cy="20" rx="7" ry="8"/><ellipse cx="88" cy="40" rx="9" ry="10"/>
+    <ellipse cx="70" cy="52" rx="10" ry="11"/><ellipse cx="106" cy="50" rx="10" ry="11"/><ellipse cx="89" cy="68" rx="12" ry="13"/>
+  </g>
+  <g fill="#fff7c9"><rect x="84" y="67" width="3" height="4"/><rect x="92" y="67" width="3" height="4"/><rect x="66" y="51" width="2.5" height="3.5"/><rect x="72" y="51" width="2.5" height="3.5"/><rect x="102" y="49" width="2.5" height="3.5"/><rect x="108" y="49" width="2.5" height="3.5"/></g>
+  <!-- shots -->
+  <g stroke="#ffe27a" stroke-width="4" stroke-linecap="round"><path d="M78 112V96M90 104V86M102 112V96"/></g>
+  <!-- the Watch -->
+  <circle cx="90" cy="142" r="46" fill="url(#glow)"/>
+  <g>
+    <path d="M62 158Q74 110 86 158Z" fill="#12303f"/><circle cx="74" cy="132" r="8" fill="#3fb7a6"/><circle cx="85" cy="146" r="4.5" fill="#ffe27a"/>
+    <path d="M94 158Q106 110 118 158Z" fill="#12303f"/><circle cx="106" cy="132" r="8" fill="#3fb7a6"/><circle cx="117" cy="146" r="4.5" fill="#ffe27a"/>
+    <path d="M76 172Q90 118 104 172Z" fill="#0e2835"/><circle cx="90" cy="144" r="9" fill="#52cdbb"/><circle cx="103" cy="160" r="5" fill="#ffe27a"/>
+  </g>
+  <rect x="14" y="120" width="34" height="18" rx="3" fill="#ffc24d" transform="rotate(-4 31 129)"/>
+  <text x="31" y="134" font-family="system-ui, sans-serif" font-weight="900" font-size="14" text-anchor="middle" fill="#3b2400" transform="rotate(-4 31 129)">+3</text>
+</svg>
