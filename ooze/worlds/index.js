@@ -12,7 +12,7 @@
 //                        the gallery and art.test.js import it.
 //
 // garden.js and garden.art.js are the worked example. index.js (this file) and art.js (beside it)
-// already import all eight packs; a pack with `levels: []` is shown as "unexplored". A syntax error
+// already import every pack; a pack with `levels: []` is shown as "unexplored". A syntax error
 // in any pack breaks the whole game, so keep your files parseable.
 //
 // ---------------------------------------------------------------------------------------------
@@ -136,6 +136,7 @@
 //     ground: { base, shadow, dust, mottle: [light, dark], layers: [[size, paint], ...] },
 //     accent: '#54702f',                                   // optional: the heading on the contents page
 //     ambience(c, { width, height, time, still }) {},      // optional
+//     tiled: true,                                         // optional: the oozes are laid in tesserae
 //   };
 //
 // Nothing in the file may touch the DOM, use Path2D or OffscreenCanvas, or draw at import: the tests
@@ -239,9 +240,12 @@ import farm from './farm.js';
 import town from './town.js';
 import coast from './coast.js';
 import sky from './sky.js';
+import mosaic from './mosaic.js';
 
-// In the order they are played.
-export const WORLDS = [garden, kitchen, pond, forest, farm, town, coast, sky];
+// In the order they are played. A world marked `aside: true` stands apart from the rest: it opens
+// with the first level of all, opens nothing itself, and the Long Ooze and the daily pass it by.
+export const WORLDS = [garden, kitchen, pond, forest, farm, town, coast, sky, mosaic];
+export const JOURNEY = WORLDS.filter((world) => !world.aside);
 
 // Every level by its id, and the world each belongs to.
 export const LEVELS = Object.fromEntries(WORLDS.flatMap((world) => world.levels.map((level) => [level.id, level])));

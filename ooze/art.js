@@ -74,16 +74,46 @@ export function icon(kind, size = 34, { silhouette = false } = {}) {
 
 // ---------------------------------------------------------------- the slime
 
+// The lines of mortar between the tesserae of a slime of radius r, over whatever is clipped.
+function grout(c, r, px, colour) {
+  if (px < 10) return; // too fine to see
+  const gap = r * 0.2;
+  c.beginPath();
+  for (let i = -8; i <= 8; i++) {
+    const v = (i + 0.5) * gap, lean = Math.sin(i * 12.9) * gap * 0.16;
+    c.moveTo(v - lean, -r * 1.7);
+    c.lineTo(v + lean, r * 1.7);
+    c.moveTo(-r * 1.7, v + lean);
+    c.lineTo(r * 1.7, v - lean);
+  }
+  c.globalAlpha = 0.34;
+  c.lineWidth = Math.max(r * 0.022, r / px);
+  c.strokeStyle = colour;
+  c.stroke();
+  c.globalAlpha = 1;
+}
+
+// Inks the current path as a single course of dark tesserae.
+function course(c, r, px, colour) {
+  c.lineWidth = Math.max(r * 0.085, (1.6 * r) / px);
+  c.strokeStyle = colour;
+  c.lineCap = 'butt';
+  c.lineJoin = 'round';
+  if (px >= 10) c.setLineDash([r * 0.13, r * 0.035]);
+  c.stroke();
+  c.setLineDash([]);
+}
+
 const RIM = 44;
 const rimX = new Float64Array(RIM);
 const rimY = new Float64Array(RIM);
 const angleBetween = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
-// s = { r, t, px, vx, vy, aimX, aimY, ripple, pucker, stretch, kind, scowl, big, gape },
+// s = { r, t, px, vx, vy, aimX, aimY, ripple, pucker, stretch, kind, scowl, big, gape, tiled },
 // drawn around (0, 0) in world units. `ripple`, `pucker` and `gape` (an open mouth) run from 0 to 1,
 // `stretch` from -1 (squashed) to 1 (drawn out), `kind` is a key of SLIMES; `scowl` and `big` are
-// for the eyes.
-export function drawSlime(c, { r, t, px, vx = 0, vy = 0, aimX = 1, aimY = 0, ripple = 0, pucker = 0, stretch = 0, kind = 'player', scowl = false, big = false, gape = 0 }) {
+// for the eyes; `tiled` lays it in tesserae, for a world that is a mosaic.
+export function drawSlime(c, { r, t, px, vx = 0, vy = 0, aimX = 1, aimY = 0, ripple = 0, pucker = 0, stretch = 0, kind = 'player', scowl = false, big = false, gape = 0, tiled = false }) {
   const colours = SLIMES[kind];
   const speed = Math.min(1, Math.hypot(vx, vy) / (r * 5));
   const heading = speed > 0.02 ? Math.atan2(vy, vx) : Math.atan2(aimY, aimX);
@@ -134,6 +164,7 @@ export function drawSlime(c, { r, t, px, vx = 0, vy = 0, aimX = 1, aimY = 0, rip
   dot(c, 0, 0, r * 1.5, r * 1.5, colours.low);
   dot(c, -r * 0.2, -r * 0.24, r * 0.98, r * 0.96, colours.mid);
   dot(c, -r * 0.3, -r * 0.36, r * 0.56, r * 0.5, colours.high);
+  if (tiled) grout(c, r, px, colours.ink);
   c.restore();
 
   // Veins running out from the middle, forking once.
@@ -149,7 +180,8 @@ export function drawSlime(c, { r, t, px, vx = 0, vy = 0, aimX = 1, aimY = 0, rip
   dot(c, -r * 0.62, -r * 0.24, r * 0.07, r * 0.07, 'rgba(255,253,225,0.9)');
 
   outline();
-  nib(c, ink, colours.ink);
+  if (tiled) course(c, r, px, colours.ink);
+  else nib(c, ink, colours.ink);
 
   // Two small eyes, looking where it is going.
   const ex = aimX * r * 0.3, ey = aimY * r * 0.3;
@@ -172,11 +204,12 @@ export function drawSlime(c, { r, t, px, vx = 0, vy = 0, aimX = 1, aimY = 0, rip
 }
 
 // A squirted droplet, around (0, 0).
-export function drawGlob(c, r, px, seed, t, kind = 'player') {
+export function drawGlob(c, r, px, seed, t, kind = 'player', tiled = false) {
   const { body, high } = SLIMES[kind];
   lumpy(c, 0, 0, r, r, 0.22 + Math.sin(t * 5 + seed) * 0.06, seed, 8);
   c.fillStyle = body;
   c.fill();
-  nib(c, (Math.min(2.2, Math.max(1, px * 0.12)) / px) * r, '#9a6a08');
+  if (tiled) course(c, r, px, '#9a6a08');
+  else nib(c, (Math.min(2.2, Math.max(1, px * 0.12)) / px) * r, '#9a6a08');
   dot(c, -r * 0.3, -r * 0.34, r * 0.28, r * 0.18, high, -0.7);
 }
