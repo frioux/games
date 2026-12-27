@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Causeway</title>
+  <meta name="description" content="Causeway: hold a moonlit causeway against an endless tide. Gather lanterns, crack sea chests and grow the Watch.">
+  <meta name="theme-color" content="#0b1030">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Causeway">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="ui.js"></script>
+</head>
+<body>
+  <main id="app">
+    <canvas id="world" aria-label="Causeway. Drag left and right, or use the arrow keys, to move the Watch."></canvas>
+
+    <header class="bar">
+      <a class="round" id="home" href="../" aria-label="All games">←</a>
+      <button class="round" id="pause" aria-label="Pause">Ⅱ</button>
+      <div id="hud">
+        <span class="chip" id="stage">Stage 1</span>
+        <span class="chip" id="guard" hidden></span>
+        <span class="chip pearl" id="pearls">◦ 0</span>
+      </div>
+      <button class="round" id="mute"></button>
+    </header>
+    <div id="boss" hidden><b id="boss-name"></b><div class="meter"><i id="boss-bar"></i></div></div>
+    <div id="banner" aria-live="polite"><b></b><small></small></div>
+
+    <section id="title" class="panel">
+      <h1>Causeway</h1>
+      <p class="tag">Hold the causeway. The tide does not end.</p>
+      <button class="big" id="play">Stand watch</button>
+      <div class="group">
+        <div class="row" id="weapons" role="radiogroup" aria-label="Weapon"></div>
+        <p class="note" id="weapon-note"></p>
+      </div>
+      <div class="row" id="dread-row" hidden>
+        <button class="round small" id="dread-down" aria-label="Less dread">−</button>
+        <span id="dread"></span>
+        <button class="round small" id="dread-up" aria-label="More dread">+</button>
+      </div>
+      <div class="row">
+        <button class="pill" id="to-shop">Armoury <span class="pearl" id="title-pearls"></span></button>
+        <button class="pill" id="to-records">Records</button>
+      </div>
+      <p class="best" id="title-best"></p>
+    </section>
+
+    <section id="pick" class="panel" aria-live="polite">
+      <h2 id="pick-title">Stage held</h2>
+      <p class="note">Choose one</p>
+      <div id="cards"></div>
+    </section>
+
+    <section id="over" class="panel" aria-live="polite">
+      <div class="card">
+        <h2>The Watch has fallen</h2>
+        <p id="record" hidden>✦ Furthest yet ✦</p>
+        <dl class="stats">
+          <div><dt>Stage</dt><dd id="over-stage">1</dd></div>
+          <div><dt>Pearls</dt><dd id="over-pearls">0</dd></div>
+          <div><dt>Slain</dt><dd id="over-kills">0</dd></div>
+          <div><dt>Most keepers</dt><dd id="over-peak">0</dd></div>
+        </dl>
+        <ul id="opened"></ul>
+      </div>
+      <div class="row">
+        <button class="big" id="again">Again</button>
+        <button class="pill" id="to-title">Back</button>
+      </div>
+    </section>
+
+    <section id="shop" class="panel sheet">
+      <h2>Armoury</h2>
+      <p class="note">Pearls buy these for good. <b class="pearl" id="shop-pearls"></b></p>
+      <ul id="goods" class="list"></ul>
+      <button class="pill back">Back</button>
+    </section>
+
+    <section id="records" class="panel sheet">
+      <h2>Records</h2>
+      <dl id="tally" class="stats"></dl>
+      <h3>Weapons</h3>
+      <ul id="armory" class="list"></ul>
+      <h3>The Murk</h3>
+      <ul id="bestiary" class="list"></ul>
+      <button class="pill back">Back</button>
+    </section>
+
+    <section id="paused" class="panel" aria-live="polite">
+      <h2>Paused</h2>
+      <div class="row">
+        <button class="big" id="resume">Carry on</button>
+        <button class="pill" id="quit">Give up</button>
+      </div>
+      <div class="card">
+        <dl class="controls">
+          <dt>Move</dt><dd>Drag left and right, or ← → / A D</dd>
+          <dt>Shoot</dt><dd>The Watch fires by itself</dd>
+          <dt>Lanterns</dt><dd>Stand on the amber rail as they arrive</dd>
+          <dt>Sea chest</dt><dd>Shoot the gate on the green rail, then catch what spills</dd>
+          <dt>Pause</dt><dd>Top left button, P or Esc</dd>
+          <dt>Sound</dt><dd>Top right button</dd>
+          <dt>All games</dt><dd>Give up, then the top left button</dd>
+        </dl>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
