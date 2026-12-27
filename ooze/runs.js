@@ -1,6 +1,6 @@
 // The two runs that are not a level of any one world: the Long Ooze, from a speck to the Moon in one
 // go, and the daily, the same for everybody on the same date.
-import { worldById, WORLDS } from './worlds/index.js';
+import { worldById, JOURNEY } from './worlds/index.js';
 
 // Each world hands over to the next at radius `until`. Its boss arrives when the player is about half
 // the boss's size.
@@ -61,7 +61,7 @@ const DAILY_TIME = 150;
 export function daily(date) {
   const day = Math.floor(Date.parse(`${date}T00:00:00Z`) / 86400000);
   // Worlds and twists take turns, at different paces, so that neither repeats soon.
-  const world = WORLDS[((day * 3) % WORLDS.length + WORLDS.length) % WORLDS.length];
+  const world = JOURNEY[((day * 3) % JOURNEY.length + JOURNEY.length) % JOURNEY.length];
   const twist = TWISTS[((day * 5 + Math.floor(day / TWISTS.length)) % TWISTS.length + TWISTS.length) % TWISTS.length];
   const [main] = world.levels;
   const start = main.start * 1.5;

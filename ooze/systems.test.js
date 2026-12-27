@@ -9,7 +9,7 @@ import {
 import { ALL_MUTATIONS, MUTATIONS, poolFor } from './mutations.js';
 import { createPilot, play } from './pilot.js';
 import { TIERS, daily, longOoze } from './runs.js';
-import { WORLDS } from './worlds/index.js';
+import { JOURNEY, WORLDS } from './worlds/index.js';
 
 const near = (a, b, slack = 1e-6) => assert.ok(Math.abs(a - b) <= slack, `${a} is not ${b}`);
 const RIGHT = { x: 1, y: 0 };
@@ -571,7 +571,7 @@ test('something forbidden but tiny slips by unharmed', () => {
 
 test('every world of the Long Ooze feeds the mould from where it opens to where it closes', () => {
   const { chapters, start } = longOoze(0);
-  assert.deepEqual(chapters.map((c) => c.world), WORLDS.map((w) => w.id));
+  assert.deepEqual(chapters.map((c) => c.world), JOURNEY.map((w) => w.id));
   let from = start;
   for (const { roster, until = KINDS.skyMoon.minR * 1.15, boss } of chapters) {
     for (let r = from; r <= until; r *= 1.05) {
@@ -615,7 +615,7 @@ test('the autopilot reaches the Moon, through every world, and the run can be pu
     }
     if (s.result !== 'won') continue;
     finished++;
-    assert.deepEqual(worlds, WORLDS.map((w) => w.id));
+    assert.deepEqual(worlds, JOURNEY.map((w) => w.id));
     assert.equal(s.reason, 'apex');
     assert.ok(s.time > 150, 'and not in a flash');
   }

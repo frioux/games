@@ -5,12 +5,15 @@
 export function locks(worlds, passed) {
   const locked = new Map();
   let gate = null; // the first level of the world before
-  for (const { levels } of worlds) {
+  let opener = null; // the first level of all
+  for (const { levels, aside } of worlds) {
     if (!levels.length) continue;
     const [first, ...rest] = levels;
-    if (gate && !passed(gate.id)) locked.set(first.id, gate);
+    const before = aside ? opener : gate;
+    if (before && !passed(before.id)) locked.set(first.id, before);
     for (const level of rest) if (!passed(first.id)) locked.set(level.id, first);
-    gate = first;
+    if (!aside) gate = first;
+    opener ??= first;
   }
   return locked;
 }

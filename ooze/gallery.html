@@ -97,7 +97,7 @@
       };
 
       const thing = (kind, r, extra) => ({ id: 3, kind, x: 0, y: 0, r, vx: 0, vy: 0, heading: 0, mood: 'idle', age: 0, ...extra });
-      const show = (t, marks = {}) => (c, time, s) => drawThing(c, t, { s, time, phase: time * 7, shadow: ground.shadow, ...marks });
+      const show = (t, marks = {}) => (c, time, s) => drawThing(c, t, { s, time, phase: time * 7, shadow: ground.shadow, tiled: theme.tiled, ...marks });
       const middle = (kind) => (KINDS[kind].minR + KINDS[kind].maxR) / 2;
 
       if ($('kinds')) {
@@ -138,7 +138,7 @@
       }
 
       if ($('slime')) {
-        const slime = (r, extra) => (c, t, s) => drawSlime(c, { r, t, px: r * s, aimX: 0.8, aimY: 0.6, ...extra });
+        const slime = (r, extra) => (c, t, s) => drawSlime(c, { r, t, px: r * s, aimX: 0.8, aimY: 0.6, tiled: theme.tiled, ...extra });
         for (const px of [23, 40, 70]) figure($('slime'), `rest ${px * 2}px`, 190, 190, px / 20, slime(20));
         figure($('slime'), 'moving', 190, 190, 2.4, slime(20, { vx: 90, vy: 60 }));
         figure($('slime'), 'squirting', 190, 190, 2.4, slime(20, { vx: 40, vy: 30, pucker: 1 }));
@@ -183,7 +183,7 @@
         for (let i = 0; world.levels.length && i <= 5; i++) {
           const r = lo * (hi / lo) ** (i / 5);
           figure($('ground'), `player r ${Math.round(r)}`, 260, 420, 422 / (SIGHT * r), (c, t, s) => {
-            drawSlime(c, { r, t, px: r * s });
+            drawSlime(c, { r, t, px: r * s, tiled: theme.tiled });
           });
         }
       }

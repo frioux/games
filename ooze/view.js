@@ -148,9 +148,9 @@ function daze(c, t, unit, time) {
 }
 
 // Draws one thing in world coordinates, with its shadow and the marks that say what it is to the
-// player. `o` = { s, time, phase, edible, danger, forbidden, target, near, look, shadow }; `near` is
+// player. `o` = { s, time, phase, edible, danger, forbidden, target, near, look, shadow, tiled }; `near` is
 // how close, from 0 to 1, a solid thing is to being edible, or 0 to say nothing about it.
-export function drawThing(c, t, { s, time, phase = 0, edible = false, danger = false, forbidden = false, target = false, near = 0, look = 0, shadow = 'rgba(78,50,22,0.27)' }) {
+export function drawThing(c, t, { s, time, phase = 0, edible = false, danger = false, forbidden = false, target = false, near = 0, look = 0, shadow = 'rgba(78,50,22,0.27)', tiled = false }) {
   const px = t.r * s;
   const unit = 1 / s; // one screen pixel
   if (t.kind === 'glob') {
@@ -170,7 +170,7 @@ export function drawThing(c, t, { s, time, phase = 0, edible = false, danger = f
     c.arc(r * 0.18, r * 0.26, r, 0, TAU);
     c.fillStyle = 'rgba(80,52,20,0.22)';
     c.fill();
-    drawGlob(c, r, r * s, t.id, time, t.from ?? 'player');
+    drawGlob(c, r, r * s, t.id, time, t.from ?? 'player', tiled);
     c.restore();
     c.globalAlpha = 1;
     return;
@@ -234,7 +234,7 @@ export function drawThing(c, t, { s, time, phase = 0, edible = false, danger = f
     const { temper } = KINDS[t.kind];
     drawSlime(c, {
       r: t.r, t: time + t.id, px, vx: t.vx, vy: t.vy, aimX: Math.cos(t.heading), aimY: Math.sin(t.heading), kind: t.kind,
-      scowl: temper === 'bully' || t.mood === 'hunt', big: temper === 'skittish' || t.mood === 'flee', gape: t.mood === 'hunt' ? 1 : 0,
+      scowl: temper === 'bully' || t.mood === 'hunt', big: temper === 'skittish' || t.mood === 'flee', gape: t.mood === 'hunt' ? 1 : 0, tiled,
     });
     c.restore();
   } else if (px < 4.5) {
@@ -716,7 +716,7 @@ export function createView(canvas) {
       c.save();
       c.translate(drop.x, drop.y);
       const a = Math.atan2(drop.y - state.player.y, drop.x - state.player.x) + Math.PI / 2;
-      drawSlime(c, { r: drop.r, t: time + i, px: drop.r * scale, aimX: Math.cos(a), aimY: Math.sin(a), kind: state.frenzy > 0 ? 'frenzy' : 'player' });
+      drawSlime(c, { r: drop.r, t: time + i, px: drop.r * scale, aimX: Math.cos(a), aimY: Math.sin(a), kind: state.frenzy > 0 ? 'frenzy' : 'player', tiled: theme.tiled });
       c.restore();
     }
   }
@@ -913,6 +913,7 @@ export function createView(canvas) {
         near: !dead && !edible && close > 0.72 && type !== 'hazard' && type !== 'glob' && !state.forbidden.includes(t.kind) ? (close - 0.72) / 0.28 : 0,
         look: Math.atan2(p.y - t.y, p.x - t.x),
         shadow: theme.ground.shadow,
+        tiled: theme.tiled,
       });
     };
     // Smaller things lie under the slime and bigger ones over it.
@@ -929,7 +930,7 @@ export function createView(canvas) {
       c.ellipse(p.r * 0.16, p.r * 0.26, p.r * 0.98, p.r * 0.94, 0, 0, TAU);
       c.fillStyle = 'rgba(78,50,22,0.3)';
       c.fill();
-      drawSlime(c, { r: p.r, t: time, px: p.r * scale, vx: p.vx, vy: p.vy, aimX: p.aimX, aimY: p.aimY, ripple, pucker, stretch, gape, kind: heat > 0.5 ? 'frenzy' : 'player' });
+      drawSlime(c, { r: p.r, t: time, px: p.r * scale, vx: p.vx, vy: p.vy, aimX: p.aimX, aimY: p.aimY, ripple, pucker, stretch, gape, kind: heat > 0.5 ? 'frenzy' : 'player', tiled: theme.tiled });
       c.restore();
       drawDrops(state, time);
     }

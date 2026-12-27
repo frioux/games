@@ -81,7 +81,7 @@ for (const world of WORLDS.filter((w) => w.levels.length)) {
     // And as far as the Long Ooze passes through.
     const { chapters, start } = longOoze(0);
     const here = chapters.findIndex((chapter) => chapter.world === world.id);
-    ranges.push([chapters[here - 1]?.until ?? start, chapters[here].until ?? ranges[0][1]]);
+    if (here >= 0) ranges.push([chapters[here - 1]?.until ?? start, chapters[here].until ?? ranges[0][1]]);
     const from = Math.min(...ranges.map((range) => range[0]));
     const to = Math.max(...ranges.map((range) => range[1]));
     for (let r = from; r <= to; r *= 1.05) {

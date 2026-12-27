@@ -17,8 +17,9 @@ const bannedIn = ({ forbidden, roster }) =>
   typeof forbidden === 'function' ? roster.filter((kind) => forbidden(KINDS[kind], kind)) : forbidden ?? [];
 const meals = (level) => level.roster.filter((kind) => KINDS[kind].type !== 'hazard' && !bannedIn(level).includes(kind));
 
-test('the eight worlds are listed in order', () => {
-  assert.deepEqual(WORLDS.map((w) => w.id), ['garden', 'kitchen', 'pond', 'forest', 'farm', 'town', 'coast', 'sky']);
+test('the eight worlds are listed in order, and then the one set aside', () => {
+  assert.deepEqual(WORLDS.map((w) => w.id), ['garden', 'kitchen', 'pond', 'forest', 'farm', 'town', 'coast', 'sky', 'mosaic']);
+  assert.deepEqual(WORLDS.filter((w) => w.aside).map((w) => w.id), ['mosaic']);
   for (const world of WORLDS) assert.ok(world.name, world.id);
 });
 
