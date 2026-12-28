@@ -511,3 +511,21 @@ test('the night watch gathers pearls while the game is put down, up to eight hou
   store.leave(1000);
   assert.equal(store.comeBack(1000 + 100 * 3600e3), 10800 * 8);
 });
+
+test('a boss far off lumbers after the Watch, but one that has reached it is hard to get away from', () => {
+  // The Watch runs across the causeway from under a boss.
+  const flee = (y) => {
+    const game = quiet();
+    game.squad.n = 1e9;
+    game.squad.x = 20;
+    const boss = foe(game, 'grunt', 20, y, { boss: 'wall', r: 8, bite: 5, speed: 5, hp: 1e30, max: 1e30 });
+    const bites = run(game, 1.5, { target: 80 }).filter((event) => event.t === 'bite').length;
+    return { bites, gap: Math.abs(boss.x - game.squad.x) };
+  };
+  const far = flee(30);
+  assert.equal(far.bites, 0);
+  assert.ok(far.gap > 30, `a distant boss is left behind (${far.gap})`);
+  const close = flee(SQUAD_Y - 10);
+  assert.ok(close.bites >= 3, `a boss at the Watch keeps biting as it flees (${close.bites})`);
+  assert.ok(close.gap < 5, `and is still on it at the end (${close.gap})`);
+});
