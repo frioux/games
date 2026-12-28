@@ -62,6 +62,45 @@ function save() {
   }
 }
 
+// A run in progress is kept apart from the rest, so that a page the browser reloads or throws away
+// (phones do both to a tab that is out of sight, or short of memory) picks up where it was.
+const RUN_KEY = 'causeway.run.v1';
+
+/** Keeps the run being played. */
+export function keepRun(game) {
+  try {
+    // The boss is one of the foes: keep which, not a second copy.
+    localStorage.setItem(RUN_KEY, JSON.stringify({ ...game, events: [], boss: game.boss ? game.boss.id : null }));
+  } catch {
+    // Storage full or blocked: the run lasts only as long as the page.
+  }
+}
+
+export function dropRun() {
+  try {
+    localStorage.removeItem(RUN_KEY);
+  } catch {
+    // Nothing kept, then.
+  }
+}
+
+/** The run that was being played when the page went away, or null. */
+export function keptRun() {
+  try {
+    const game = JSON.parse(localStorage.getItem(RUN_KEY));
+    const sound = game && WEAPONS[game.weapon] && Number.isFinite(game.squad?.n) && game.squad.n > 0
+      && Number.isFinite(game.coins) && Number.isFinite(game.stage) && game.mods && game.taken
+      && Array.isArray(game.foes) && Array.isArray(game.shots) && Array.isArray(game.tiles)
+      && (game.phase === 'fight' || (game.phase === 'pick' && Array.isArray(game.cards)));
+    if (!sound) return null;
+    game.boss = game.foes.find((foe) => foe.id === game.boss) ?? null;
+    game.events = [];
+    return game;
+  } catch {
+    return null;
+  }
+}
+
 export const isMuted = () => data.muted;
 export function toggleMuted() {
   data.muted = !data.muted;

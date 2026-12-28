@@ -23,6 +23,8 @@ let held = 0; // -1, 0 or 1 from the keyboard
 let owed = 0;
 let clock = 0;
 let last = performance.now();
+let kept = 0; // when the run was last kept, by the page's clock
+const KEEP_EVERY = 3000; // milliseconds
 const shown = {}; // what the HUD last said, so the page is only touched on a change
 
 function el(tag, props = {}, ...children) {
@@ -60,6 +62,28 @@ function start() {
   if (game.stage > 1) banner(`Stage ${game.stage}`, 'The Watch marches past what gave it no trouble.');
   else banner('Stage 1', 'Lanterns on the amber rail. A sea chest behind the green gate.');
   if (game.phase === 'pick') dealCards();
+}
+
+/** Keeps the run in progress, so that a page reloaded or thrown away does not end it. */
+function keep() {
+  if (demo || !game || !['playing', 'paused', 'pick'].includes(mode)) return;
+  store.keepRun(game);
+  kept = performance.now();
+}
+
+/** Picks up the run the page was in the middle of when it went away. Says whether there was one. */
+function pickUp() {
+  const run = store.keptRun();
+  if (!run) return false;
+  demo = false;
+  target = null;
+  held = 0;
+  owed = 0;
+  game = run;
+  view.reset();
+  if (game.phase === 'pick') dealCards();
+  else show('paused');
+  return true;
 }
 
 function banner(title, note = '') {
@@ -138,6 +162,7 @@ function dealCards() {
         target = null;
         show('playing');
       }
+      keep();
     });
     return button;
   }));
@@ -149,6 +174,7 @@ function dealCards() {
 function finish() {
   const run = summary(game);
   const result = store.recordRun(run);
+  store.dropRun();
   $('over-stage').textContent = run.stage;
   $('over-pearls').textContent = `◦ ${short(run.pearls)}`;
   $('over-kills').textContent = short(run.kills);
@@ -191,6 +217,7 @@ function frame(now) {
       if (performance.now() - began > 30) owed = 0;
     }
     view.draw(game, clock, dt2);
+    if (now - kept > KEEP_EVERY) keep();
   } else view.draw(game, clock, 0);
   if (!demo) hud();
 }
@@ -404,6 +431,7 @@ function pause() {
   if (mode !== 'playing') return;
   held = 0;
   show('paused');
+  keep();
 }
 function resume() {
   if (mode !== 'paused') return;
@@ -494,13 +522,17 @@ window.addEventListener('blur', () => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     pause();
+    keep();
     store.leave();
   } else {
     view.repaint();
     welcome();
   }
 });
-window.addEventListener('pagehide', () => store.leave());
+window.addEventListener('pagehide', () => {
+  keep();
+  store.leave();
+});
 window.addEventListener('pageshow', (event) => {
   if (event.persisted) view.repaint();
 });
@@ -521,6 +553,6 @@ new ResizeObserver(() => view.resize()).observe(canvas);
 view.resize();
 paintMute();
 paintSpeed();
-toTitle();
+if (!pickUp()) toTitle();
 welcome();
 requestAnimationFrame(frame);
