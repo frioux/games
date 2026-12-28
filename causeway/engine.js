@@ -27,6 +27,8 @@ const VAULT_REST = 7; // seconds before a new chest washes up
 const TOUGH = 0.5; // how hard the first stage presses
 const BITE_SHARE = 0.01; // the least one bite takes: this share of the Watch at its largest, so a Watch that is losing does not lose ever more slowly
 const EASY = 0.05; // a stage held with no more than this share of the Watch lost was no trouble
+const LUNGE = 0.85; // a boss right at the Watch follows it sideways at this share of the Watch's own pace
+const BOSS_BITES = 0.4; // seconds between a boss's bites
 const WARDEN_SPEED = 26;
 export const WARDEN_Y = SQUAD_Y - 9; // wardens patrol a little ahead of the Watch
 const SPOILS = 4; // cards the player picks after marching past the early stages; the rest come from this list, in turn
@@ -357,7 +359,8 @@ function moveBoss(game, foe) {
   if (foe.boss === 'undertow') {
     const beat = foe.clock % 6;
     if (beat < 4.6) {
-      foe.x = clamp(foe.x + Math.cos(foe.clock * 1.3) * 26 * TICK, 26, WIDTH - 26);
+      // It only drifts while it is still far off: close to, it is after the Watch.
+      if (foe.y <= CHASE_Y) foe.x = clamp(foe.x + Math.cos(foe.clock * 1.3) * 26 * TICK, 26, WIDTH - 26);
       speed *= 0.5;
     } else speed *= 6;
   }
@@ -385,9 +388,11 @@ function stepFoes(game) {
       if (foe.dead) continue;
     }
     let speed = foe.boss ? moveBoss(game, foe) : foe.speed;
+    let slowed = 1;
     if (foe.slowT > 0) {
       foe.slowT -= TICK;
-      speed *= 1 - (foe.boss ? foe.slow / 2 : foe.slow);
+      slowed = 1 - (foe.boss ? foe.slow / 2 : foe.slow);
+      speed *= slowed;
     } else foe.slow = 0;
     if (foe.kind === 'runner') foe.x += Math.sin(foe.age * 5 + foe.phase) * 11 * TICK;
     if (foe.kind === 'shade') foe.faded = (foe.age + foe.phase) % 3 < 1.1;
@@ -400,9 +405,14 @@ function stepFoes(game) {
       }
     }
     foe.y += speed * TICK;
-    if (foe.y > CHASE_Y || foe.boss) {
-      const turn = foe.boss ? 0.6 : 1.3;
-      foe.x += clamp((squad.x - foe.x) * 2, -speed * turn, speed * turn) * TICK;
+    if (foe.boss) {
+      // A boss lumbers after the Watch from afar, but the closer it gets the harder it lunges:
+      // once it is all the way there, the Watch can barely get out from under it.
+      const near = clamp((foe.y - CHASE_Y) / (SQUAD_Y - foe.r - 2 - CHASE_Y), 0, 1) ** 2;
+      const pace = Math.max(speed * 0.6, near * game.mods.speed * LUNGE * slowed);
+      foe.x += clamp((squad.x - foe.x) * (2 + 10 * near), -pace, pace) * TICK;
+    } else if (foe.y > CHASE_Y) {
+      foe.x += clamp((squad.x - foe.x) * 2, -speed * 1.3, speed * 1.3) * TICK;
     }
     foe.x = clamp(foe.x, 2, WIDTH - 2);
     if (foe.boss) {
@@ -410,7 +420,7 @@ function stepFoes(game) {
       const touching = SQUAD_Y - foe.y < foe.r + 3 && Math.abs(foe.x - squad.x) < reach + foe.r;
       foe.biteClock = Math.max(0, (foe.biteClock ?? 0) - TICK);
       if (touching && foe.biteClock === 0) {
-        foe.biteClock = 0.6;
+        foe.biteClock = BOSS_BITES;
         bite(game, foe);
       }
     } else if (
