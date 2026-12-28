@@ -179,15 +179,20 @@ function frame(now) {
   last = now;
   const running = mode === 'playing' || (demo && mode !== 'paused');
   if (running) {
-    clock += dt;
-    owed += dt;
+    // The game behind the title keeps its own time; the player's runs as fast as they have set it.
+    const dt2 = demo ? dt : dt * store.speed();
+    clock += dt2;
+    owed += dt2;
+    const began = performance.now();
     while (owed >= TICK && (mode === 'playing' || demo)) {
       owed -= TICK;
       tick();
+      // A device that cannot keep up at this speed runs as fast as it can instead of falling ever further behind.
+      if (performance.now() - began > 30) owed = 0;
     }
-  }
+    view.draw(game, clock, dt2);
+  } else view.draw(game, clock, 0);
   if (!demo) hud();
-  view.draw(game, clock, running ? dt : 0);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -411,6 +416,31 @@ $('quit').addEventListener('click', () => {
   if (mode === 'paused') finish();
 });
 
+const FRACTIONS = { 0.25: '¼', 0.5: '½' };
+function paintSpeed() {
+  const speed = store.speed();
+  const text = `${FRACTIONS[speed] ?? speed}×`;
+  $('speed').textContent = text;
+  $('speed').classList.toggle('changed', speed !== 1);
+  $('speed').setAttribute('aria-label', `Speed ${text}. Tap to go faster.`);
+  $('pace-now').textContent = text;
+  $('slower').disabled = speed === store.SPEEDS[0];
+  $('faster').disabled = speed === store.SPEEDS.at(-1);
+}
+function changeSpeed(by) {
+  store.stepSpeed(by);
+  paintSpeed();
+}
+// The button in the bar only goes faster, and from the fastest back to the usual speed.
+$('speed').addEventListener('click', (event) => {
+  if (store.speed() === store.SPEEDS.at(-1)) store.setSpeed(1);
+  else store.stepSpeed(1);
+  paintSpeed();
+  if (event.detail) event.currentTarget.blur();
+});
+$('slower').addEventListener('click', () => changeSpeed(-1));
+$('faster').addEventListener('click', () => changeSpeed(1));
+
 const point = (event) => {
   if (mode === 'playing') target = view.across(event.clientX);
 };
@@ -437,6 +467,10 @@ window.addEventListener('keydown', (event) => {
   if (event.code === 'KeyP' || event.code === 'Escape') {
     if (mode === 'playing') pause();
     else resume();
+    return;
+  }
+  if (event.code === 'BracketLeft' || event.code === 'BracketRight') {
+    if (mode === 'playing' || mode === 'paused') changeSpeed(event.code === 'BracketLeft' ? -1 : 1);
     return;
   }
   if (mode === 'pick' && ['Digit1', 'Digit2', 'Digit3'].includes(event.code)) {
@@ -486,6 +520,7 @@ $('mute').addEventListener('click', (event) => {
 new ResizeObserver(() => view.resize()).observe(canvas);
 view.resize();
 paintMute();
+paintSpeed();
 toTitle();
 welcome();
 requestAnimationFrame(frame);

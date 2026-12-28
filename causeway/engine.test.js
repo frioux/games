@@ -425,6 +425,20 @@ test('a bite takes at least a hundredth of the Watch, and more from a Watch the 
   assert.equal(lit.squad.n, 250 - 50);
 });
 
+test('a Watch that has been worn down is bitten harder, so losing does not drag on', () => {
+  const bitten = (now, crest) => {
+    const game = quiet();
+    game.squad.n = now;
+    game.crest = crest;
+    foe(game, 'grunt', 50, SQUAD_Y - 1, { hp: 1e9 });
+    step(game);
+    return now - game.squad.n;
+  };
+  assert.equal(bitten(1000, 1000), 10);
+  assert.equal(bitten(500, 1000), 20, 'at half its crest, twice the bite');
+  assert.equal(bitten(100, 1000), 100, 'and a remnant is swept away');
+});
+
 test('wardens pace from rail to rail and shoot what the Watch cannot reach', () => {
   const game = quiet({ works: { wardens: 2, drill: 3 } });
   game.squad.x = 10;
