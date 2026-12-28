@@ -9,7 +9,7 @@
  *   pierce  foes a shot passes through  splash  radius hurt in full around the foe hit
  *   slow    share of speed taken off    chain   foes a hit leaps on to
  *   burn    extra damage over three seconds, as a multiple of dmg
- *   need    what unlocks it, tested against lifetime records; text says so
+ *   cost    embers to buy it at the beacon, for good
  */
 export const WEAPONS = {
   bow: {
@@ -19,32 +19,32 @@ export const WEAPONS = {
   grape: {
     name: 'Grapeshot', blurb: 'A fan of shot. Brutal up close, useless far off.',
     rate: 1.5, dmg: 0.62, speed: 130, pellets: 5, spread: 0.5, range: 62, streams: 5, color: '#ffb36b',
-    need: (life) => life.bestStage >= 5, text: 'Reach stage 5',
+    cost: 2,
   },
   harpoon: {
     name: 'Harpoon', blurb: 'Slow to load. Goes through five of them.',
     rate: 1.1, dmg: 2.3, speed: 190, pierce: 5, color: '#c9f0ff',
-    need: (life) => life.bestStage >= 10, text: 'Reach stage 10',
+    cost: 10,
   },
   rime: {
     name: 'Rime lantern', blurb: 'Weak, but whatever it touches crawls.',
     rate: 2.6, dmg: 0.75, speed: 140, slow: 0.45, color: '#8fe4ff',
-    need: (life) => life.vaults >= 20, text: 'Break open 20 sea chests',
+    cost: 40,
   },
   keg: {
     name: 'Powder keg', blurb: 'Lobbed slowly. Everything near the bang is hurt.',
     rate: 0.7, dmg: 3, speed: 95, splash: 9, streams: 6, color: '#ff8a5c',
-    need: (life) => life.bosses >= 3, text: 'Bring down 3 bosses',
+    cost: 200,
   },
   storm: {
     name: 'Storm rod', blurb: 'Each strike leaps to three more.',
     rate: 1.5, dmg: 1.25, speed: 210, chain: 3, color: '#d6b3ff',
-    need: (life) => life.bestStage >= 20, text: 'Reach stage 20',
+    cost: 2000,
   },
   pitch: {
     name: 'Pitch pot', blurb: 'A small burn that keeps burning. For the big ones.',
     rate: 2.4, dmg: 0.5, speed: 120, burn: 3.4, color: '#ff6a3d',
-    need: (life) => life.peak >= 500, text: 'Lead a Watch of 500',
+    cost: 50000,
   },
 };
 export const WEAPON_IDS = Object.keys(WEAPONS);
@@ -96,19 +96,47 @@ export const CARDS = {
   sidearm: { name: 'Sidearm', text: '', icon: '⚔️' }, // text is written when the card is dealt
 };
 
-/** What pearls buy, for good. cost(level) is the price of the next level. */
+/**
+ * What pearls buy, until the beacon is next rekindled. The price of the next level is base * growth ** level.
+ * max is how many levels there are (none: without limit).
+ */
 export const META = {
-  recruits: { name: 'Muster', text: 'Start with 2 more keepers', max: 10, base: 20 },
-  edge: { name: 'Whetstone', text: '+6% damage', max: 20, base: 30 },
-  drill: { name: 'Drill', text: '+4% rate of fire', max: 15, base: 30 },
-  quarter: { name: 'Lamp oil', text: 'Lanterns are worth 10% more', max: 10, base: 40 },
-  sapper: { name: 'Chisels', text: '+15% damage to sea chests', max: 10, base: 25 },
-  bounty: { name: 'Diving bell', text: '+10% pearls', max: 10, base: 40 },
-  vanguard: { name: 'Bucklers', text: 'Shrug off 3 bites every stage', max: 5, base: 60 },
-  rally: { name: 'Last stand', text: 'Once a run, the fallen Watch rallies', max: 1, base: 400 },
+  edge: { name: 'Whetstone', text: '8% more damage', base: 12, growth: 1.8 },
+  quarter: { name: 'Lamp oil', text: 'Lanterns are worth 8% more', base: 15, growth: 1.8 },
+  bounty: { name: 'Diving bell', text: '10% more pearls', base: 20, growth: 2.2 },
+  recruits: { name: 'Muster', text: 'Start with 2 more keepers', max: 10, base: 10, growth: 1.5 },
+  drill: { name: 'Drill', text: '+5% rate of fire', max: 20, base: 30, growth: 1.7 },
+  sapper: { name: 'Chisels', text: '+25% damage to sea chests', max: 10, base: 25, growth: 1.6 },
+  vanguard: { name: 'Bucklers', text: 'Shrug off 3 bites every stage', max: 5, base: 60, growth: 2.5 },
+  rally: { name: 'Last stand', text: 'Once a run, the fallen Watch rallies', max: 1, base: 400, growth: 1 },
 };
-export const metaCost = (id, level) => Math.round(META[id].base * 1.5 ** level);
+export const metaCost = (id, level) => Math.round(META[id].base * META[id].growth ** level);
 
-export const MAX_DREAD = 5;
-/** Reaching this stage on one dread level opens the next. */
-export const DREAD_STAGE = 15;
+/** Pearls are worth this much more on every stage, about as fast as the Murk toughens. */
+export const PEARL_GROWTH = 1.5;
+
+/**
+ * The beacon. Rekindling it burns every pearl gathered since it was last lit, and the armoury with them,
+ * for embers. Every ember ever won makes the Watch that much larger, for good.
+ */
+export const EMBER_PEARLS = 40; // pearls for the first ember
+const EMBER_POWER = 0.5;
+export const emberGain = (pearls) => Math.floor((pearls / EMBER_PEARLS) ** EMBER_POWER + 1e-9);
+/** Pearls it takes to win this many embers at once. */
+export const emberNeed = (embers) => Math.ceil(EMBER_PEARLS * embers ** (1 / EMBER_POWER));
+export const flameOf = (beacon) => 1 + beacon;
+
+/**
+ * What embers buy, for good. Spending them does not dim the beacon. Each is hidden until the beacon
+ * has burned `from` embers in all (and, for some, until `after` has been bought).
+ */
+export const WORKS = {
+  wardens: { name: 'Post a warden', text: 'Paces the causeway shooting, at a sliver of the Watch’s strength', max: 4, base: 8, growth: 6, from: 8 },
+  drill: { name: 'Warden’s drill', text: 'Each warden shoots with 5% more of the Watch’s strength', base: 4, growth: 1.5, from: 8, after: 'wardens' },
+  night: { name: 'Night watch', text: 'Wardens gather pearls while you are away, 5% of your pace each level', max: 10, base: 30, growth: 3, from: 60, after: 'wardens' },
+};
+export const workCost = (id, level) => Math.round(WORKS[id].base * WORKS[id].growth ** level);
+/** The share of the Watch's strength one warden shoots with. */
+export const wardenShare = (drill) => 0.05 * (1 + drill);
+export const NIGHT_SHARE = 0.05;
+export const NIGHT_HOURS = 8; // the wardens gather for no longer than this

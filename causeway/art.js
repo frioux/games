@@ -680,9 +680,31 @@ const PAINT = {
 
 const cache = new Map();
 
+/**
+ * The colour the Murk wears at a rank: every thousandfold it toughens, its hue moves a fifth of the way
+ * round the wheel, and it burns a little brighter.
+ */
+export function ranked(hex, rank) {
+  if (!rank) return hex;
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255].map((c) => c / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  let h = d === 0 ? 0 : max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h = (h * 60 + rank * 72 + 360) % 360;
+  const l = Math.min(0.7, (max + min) / 2 + 0.04 * Math.min(rank, 4));
+  const s = Math.min(1, (d === 0 ? 0 : d / (1 - Math.abs(max + min - 1))) + 0.1);
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const [r1, g1, b1] = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][Math.floor(h / 60) % 6];
+  const hex2 = (v) => Math.round((v + l - c / 2) * 255).toString(16).padStart(2, '0');
+  return `#${hex2(r1)}${hex2(g1)}${hex2(b1)}`;
+}
+
 /** A figure painted once: its picture, and the same picture whited out for the instant it is hurt. */
 export function sprite(kind, color, size = 96) {
-  const key = `${kind}:${size}`;
+  const key = `${kind}:${size}:${color}`;
   if (cache.has(key)) return cache.get(key);
   const make = (flash) => {
     const canvas = document.createElement('canvas');

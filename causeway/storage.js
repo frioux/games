@@ -1,34 +1,50 @@
 // Everything persisted lives under one localStorage key. Missing, blocked or corrupt storage is ignored.
-import { WEAPONS, WEAPON_IDS, META, FOES, BOSSES, MAX_DREAD, DREAD_STAGE, metaCost } from './content.js';
+import {
+  WEAPONS, WEAPON_IDS, META, WORKS, FOES, BOSSES, NIGHT_SHARE, NIGHT_HOURS,
+  metaCost, workCost, emberGain, flameOf,
+} from './content.js';
+import { marchTo, stagesWorth } from './engine.js';
 
-const KEY = 'causeway.v1';
+const KEY = 'causeway.v2';
 const KINDS = [...Object.keys(FOES), ...BOSSES.map((boss) => boss.id)];
+const zeroes = (table) => Object.fromEntries(Object.keys(table).map((id) => [id, 0]));
 
 const data = {
   muted: false,
   pearls: 0,
-  meta: Object.fromEntries(Object.keys(META).map((id) => [id, 0])),
+  tide: 0, // pearls gathered since the beacon was last rekindled, spent or not
+  meta: zeroes(META), // the armoury, which a rekindling empties
+  embers: 0, // to spend
+  beacon: 0, // every ember ever won: this is what makes the Watch larger
+  rekindled: 0, // how many times
+  works: zeroes(WORKS),
+  owned: ['bow'],
   weapon: 'bow',
-  dread: 0, // the level chosen
-  dreadOpen: 0, // the highest level unlocked
-  best: [], // by dread level: the furthest stage
+  march: true, // whether to start past the stages that gave no trouble
+  skip: 1, // the stage a march starts on
+  pace: 0, // pearls a second on the last run
+  left: 0, // when the game was last put down, in milliseconds
   life: { bestStage: 0, bosses: 0, vaults: 0, peak: 0, kills: 0, runs: 0, pearls: 0 },
   seen: {},
 };
 
-const count = (n) => (Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
+const amount = (n) => (Number.isFinite(n) && n > 0 ? n : 0);
+const count = (n) => Math.floor(amount(n));
 
 try {
   const saved = JSON.parse(localStorage.getItem(KEY));
-  data.muted = saved?.muted === true;
-  data.pearls = count(saved?.pearls);
-  for (const id of Object.keys(META)) data.meta[id] = Math.min(META[id].max, count(saved?.meta?.[id]));
+  // The game before the beacon kept its own save. Only the sound setting carries over.
+  data.muted = (saved ?? JSON.parse(localStorage.getItem('causeway.v1')))?.muted === true;
+  for (const id of ['pearls', 'tide', 'embers', 'beacon', 'rekindled', 'left']) data[id] = count(saved?.[id]);
+  data.pace = amount(saved?.pace);
+  data.skip = Math.max(1, count(saved?.skip));
+  data.march = saved?.march !== false;
+  for (const id of Object.keys(META)) data.meta[id] = Math.min(META[id].max ?? Infinity, count(saved?.meta?.[id]));
+  for (const id of Object.keys(WORKS)) data.works[id] = Math.min(WORKS[id].max ?? Infinity, count(saved?.works?.[id]));
   for (const id of Object.keys(data.life)) data.life[id] = count(saved?.life?.[id]);
-  data.dreadOpen = Math.min(MAX_DREAD, count(saved?.dreadOpen));
-  data.dread = Math.min(data.dreadOpen, count(saved?.dread));
-  if (Array.isArray(saved?.best)) data.best = saved.best.slice(0, MAX_DREAD + 1).map(count);
   for (const kind of KINDS) if (saved?.seen?.[kind] === true) data.seen[kind] = true;
-  if (WEAPON_IDS.includes(saved?.weapon)) data.weapon = saved.weapon;
+  for (const id of WEAPON_IDS) if (saved?.owned?.includes?.(id) && !data.owned.includes(id)) data.owned.push(id);
+  if (data.owned.includes(saved?.weapon)) data.weapon = saved.weapon;
 } catch {
   // Unreadable storage: start fresh.
 }
@@ -48,45 +64,100 @@ export function toggleMuted() {
 }
 
 export const pearls = () => data.pearls;
+export const tide = () => data.tide;
 export const meta = () => ({ ...data.meta });
 export const life = () => ({ ...data.life });
 export const seen = () => ({ ...data.seen });
-export const bestStage = (dread) => data.best[dread] ?? 0;
-export const dread = () => data.dread;
-export const dreadOpen = () => data.dreadOpen;
-export function setDread(level) {
-  data.dread = Math.max(0, Math.min(data.dreadOpen, level));
-  save();
-}
 
-export const isUnlocked = (id) => !WEAPONS[id].need || WEAPONS[id].need(data.life);
-export const unlockedWeapons = () => WEAPON_IDS.filter(isUnlocked);
-export const weapon = () => (isUnlocked(data.weapon) ? data.weapon : 'bow');
+export const embers = () => data.embers;
+export const beacon = () => data.beacon;
+export const rekindled = () => data.rekindled;
+export const flame = () => flameOf(data.beacon);
+export const works = () => ({ ...data.works });
+/** Embers a rekindling would win now. */
+export const emberOffer = () => emberGain(data.tide);
+
+export const isOwned = (id) => data.owned.includes(id);
+export const ownedWeapons = () => WEAPON_IDS.filter(isOwned);
+export const weapon = () => data.weapon;
 export function setWeapon(id) {
-  if (!isUnlocked(id)) return;
+  if (!isOwned(id)) return;
   data.weapon = id;
   save();
 }
 
-/** Buys the next level of a lasting upgrade, if there are pearls enough. */
+/** The stage the next run starts on. */
+export const startStage = () => (data.march ? data.skip : 1);
+export const skip = () => data.skip;
+export const marching = () => data.march;
+export function setMarching(on) {
+  data.march = on;
+  save();
+}
+
+/** Buys the next level of an armoury upgrade, if there are pearls enough. */
 export function buy(id) {
   const level = data.meta[id];
   const cost = metaCost(id, level);
-  if (level >= META[id].max || data.pearls < cost) return false;
+  if (level >= (META[id].max ?? Infinity) || data.pearls < cost) return false;
   data.pearls -= cost;
   data.meta[id]++;
   save();
   return true;
 }
 
-/** Banks a finished run. Says what it opened up. */
+/** Whether one of the beacon's works is on show yet. */
+export const workShown = (id) => data.beacon >= WORKS[id].from && (!WORKS[id].after || data.works[WORKS[id].after] > 0);
+
+export function buyWork(id) {
+  const level = data.works[id];
+  const cost = workCost(id, level);
+  if (!workShown(id) || level >= (WORKS[id].max ?? Infinity) || data.embers < cost) return false;
+  data.embers -= cost;
+  data.works[id]++;
+  save();
+  return true;
+}
+
+export function buyWeapon(id) {
+  if (isOwned(id) || data.embers < WEAPONS[id].cost) return false;
+  data.embers -= WEAPONS[id].cost;
+  data.owned.push(id);
+  save();
+  return true;
+}
+
+/**
+ * Burns the pearls and the armoury for embers. The Watch is larger from now on, but without the armoury
+ * it may not get as far at first, so the march starts as much earlier as that is worth.
+ */
+export function rekindle() {
+  const gain = emberOffer();
+  if (gain < 1) return 0;
+  const lost = 1.08 ** (data.meta.edge + data.meta.quarter) * (1 + 0.05 * data.meta.drill);
+  const before = flame();
+  data.embers += gain;
+  data.beacon += gain;
+  data.rekindled++;
+  data.pearls = 0;
+  data.tide = 0;
+  data.meta = zeroes(META);
+  // The armoury is worth rather more than its plain multipliers: a longer run also draws more cards.
+  const back = Math.ceil(1.6 * stagesWorth(lost) - stagesWorth(flame() / before));
+  data.skip = Math.max(1, data.skip - Math.max(0, back));
+  save();
+  return gain;
+}
+
+/** Banks a finished run. Says whether it went further than any before. */
 export function recordRun(run) {
-  const had = unlockedWeapons();
-  const record = run.stage > bestStage(run.dread);
-  if (record) data.best[run.dread] = run.stage;
-  for (let i = 0; i <= MAX_DREAD; i++) data.best[i] ??= 0;
-  data.pearls += run.pearls;
   const l = data.life;
+  const record = run.stage > l.bestStage;
+  data.pearls += run.pearls;
+  data.tide += run.pearls;
+  data.pace = run.pearls / Math.max(60, run.time);
+  // A march that fell almost where it began started too far on: fall well back.
+  data.skip = run.start > 1 && run.stage - run.start < 2 ? Math.max(1, Math.floor(run.start * 0.75)) : marchTo(run.breeze);
   l.bestStage = Math.max(l.bestStage, run.stage);
   l.peak = Math.max(l.peak, run.peak);
   l.bosses += run.bosses;
@@ -95,10 +166,25 @@ export function recordRun(run) {
   l.pearls += run.pearls;
   l.runs++;
   for (const kind of run.seen) if (KINDS.includes(kind)) data.seen[kind] = true;
-  let dreadOpened = null;
-  if (run.dread === data.dreadOpen && run.stage >= DREAD_STAGE && data.dreadOpen < MAX_DREAD) {
-    dreadOpened = ++data.dreadOpen;
+  save();
+  return { record };
+}
+
+/** Notes that the game is being put down. */
+export function leave(now = Date.now()) {
+  data.left = now;
+  save();
+}
+
+/** Picks the game back up: what the night watch gathered meanwhile, if there is one. */
+export function comeBack(now = Date.now()) {
+  const away = data.left ? Math.min((now - data.left) / 1000, NIGHT_HOURS * 3600) : 0;
+  data.left = 0;
+  const gathered = away > 60 ? Math.floor(data.pace * away * NIGHT_SHARE * data.works.night) : 0;
+  if (gathered > 0) {
+    data.pearls += gathered;
+    data.tide += gathered;
   }
   save();
-  return { record, weapons: unlockedWeapons().filter((id) => !had.includes(id)), dreadOpened };
+  return gathered;
 }
