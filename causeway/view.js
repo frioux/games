@@ -1,8 +1,8 @@
 // Draws the causeway on the canvas: the night sea, the keep the Murk pours from, the lamp-lit deck,
 // the Watch, and every spark. The scenery is painted once into a layer; the rest is drawn each frame.
-import { WIDTH, LENGTH, SQUAD_Y, RAIL, VAULT_Y, AURA, halfWidth } from './engine.js';
+import { WIDTH, LENGTH, SQUAD_Y, RAIL, VAULT_Y, AURA, WARDEN_Y, halfWidth, wardenX } from './engine.js';
 import { WEAPONS, FOES, BOSSES } from './content.js';
-import { sprite, glowSprite, shade } from './art.js';
+import { sprite, glowSprite, shade, ranked } from './art.js';
 
 const TAU = Math.PI * 2;
 const FAR = 0.45; // how much smaller the far end is drawn
@@ -19,9 +19,15 @@ const noise = (n) => {
   return s - Math.floor(s);
 };
 
+/** A number in little room: 9999, 12.3k, 4.56M, and past the billions 1.23e12. */
 export function short(n) {
+  if (!Number.isFinite(n)) return '∞';
   if (n < 10000) return String(Math.round(n));
-  const units = ['k', 'M', 'B', 'T'];
+  if (n >= 1e12) {
+    const power = Math.floor(Math.log10(n) + 1e-9);
+    return `${(Math.floor((n / 10 ** power) * 100) / 100).toFixed(2)}e${power}`;
+  }
+  const units = ['k', 'M', 'B'];
   let u = -1;
   while (n >= 1000 && u < units.length - 1) {
     n /= 1000;
@@ -737,7 +743,7 @@ export function createView(canvas) {
     const squash = 1 + step * 0.05;
     const hop = f.kind === 'shade' ? (2 + step) * px * 0.25 : Math.abs(step) * px * 0.1;
     const kind = f.boss === 'sealed' && f.immune ? 'sealedShut' : f.kind;
-    const sp = sprite(kind, FOES[f.kind]?.color ?? BOSS_COLOR[f.kind], f.boss ? 192 : 96);
+    const sp = sprite(kind, ranked(FOES[f.kind]?.color ?? BOSS_COLOR[f.kind], f.rank ?? 0), f.boss ? 192 : 96);
     if (f.faded) ctx.globalAlpha = 0.22;
     if (f.kind === 'bloat' || f.boss) {
       ctx.globalCompositeOperation = 'lighter';
@@ -749,6 +755,27 @@ export function createView(canvas) {
     if (f.burnT > 0) {
       ctx.globalCompositeOperation = 'lighter';
       glow('ember', x + Math.sin(t * 17 + f.phase) * px * 0.3, y - px * (1.4 + 0.5 * Math.abs(Math.sin(t * 13 + f.phase))), px * 1.1);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+  }
+
+  /** The wardens: lone keepers pacing from rail to rail ahead of the Watch. */
+  function wardens(game, time) {
+    const k = unit * depth(WARDEN_Y);
+    const size = 3.4 * k;
+    const sp = sprite('keeper');
+    const t = calm.matches ? 0 : time;
+    for (let i = 0; i < game.wardens; i++) {
+      const at = wardenX(game, i);
+      const x = sx(at, WARDEN_Y);
+      const y = sy(WARDEN_Y);
+      ctx.fillStyle = 'rgba(2,3,16,0.4)';
+      ctx.beginPath();
+      ctx.ellipse(x, y, size, size * 0.36, 0, 0, TAU);
+      ctx.fill();
+      stamp(sp, false, x, y - Math.abs(Math.sin(t * 9 + i * 1.7)) * size * 0.14, size);
+      ctx.globalCompositeOperation = 'lighter';
+      glow('teal', x, y - size * 1.6, size * 3.2, size * 2.6, 0.5);
       ctx.globalCompositeOperation = 'source-over';
     }
   }
@@ -1001,7 +1028,7 @@ export function createView(canvas) {
         case 'shoot': muzzle = 0.06; break;
         case 'hit': burst(x, y - 3 * k, null, 1, 50, shotLight[event.w], 1.6); break;
         case 'kill': {
-          const color = FOES[event.kind]?.color ?? BOSS_COLOR[event.kind];
+          const color = ranked(FOES[event.kind]?.color ?? BOSS_COLOR[event.kind], event.rank ?? 0);
           burst(x, y - event.r * k, shade(color, -0.2), event.boss ? 40 : 5, event.boss ? 300 : 110, null, event.boss ? 5 : 2.4 + event.r * 0.4);
           if (stains.length < 70) stains.push({ x: event.x, y: event.y, r: event.r, life: 4 });
           if (rings.length < 14) rings.push({ x, y, r: event.r * k * 2.2, life: 0.25, max: 0.25, color: shade(color, 0.4), wide: 3 });
@@ -1108,6 +1135,7 @@ export function createView(canvas) {
       ctx.fillStyle = fog;
       ctx.fillRect(-10, horizon - 20, w + 20, sy(34) - horizon + 20);
       shots(game);
+      wardens(game, time);
       watch(game, time);
       effects(game, dt);
       ctx.restore();

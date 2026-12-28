@@ -1,9 +1,9 @@
 // Input, the frame loop and the screens: title, playing, card pick, paused, game over, armoury, records.
-import { createGame, step, choose, summary, TICK } from './engine.js';
+import { createGame, step, choose, summary, rank, TICK } from './engine.js';
 import { createView, short } from './view.js';
 import { createAudio } from './audio.js';
 import { aim, pick } from './pilot.js';
-import { WEAPONS, WEAPON_IDS, FOES, BOSSES, META, MAX_DREAD, DREAD_STAGE, metaCost } from './content.js';
+import { WEAPONS, WEAPON_IDS, FOES, BOSSES, META, WORKS, metaCost, workCost, emberNeed, flameOf, wardenShare } from './content.js';
 import * as store from './storage.js';
 
 const PICK_DELAY = 450; // milliseconds before a card can be taken, so that a drag in progress takes none
@@ -14,7 +14,8 @@ const canvas = $('world');
 const view = createView(canvas);
 const audio = createAudio(store.isMuted);
 
-let mode = 'title'; // 'title' | 'playing' | 'pick' | 'paused' | 'over' | 'shop' | 'records'
+let mode = 'title'; // 'title' | 'playing' | 'pick' | 'paused' | 'over' | 'shop' | 'beacon' | 'records'
+let from = 'title'; // the screen a sheet goes back to
 let game = null;
 let demo = true; // the game behind the title screen plays itself
 let target = null; // where the player is pointing, across the causeway
@@ -41,7 +42,7 @@ function seed() {
 
 function startDemo() {
   demo = true;
-  game = createGame({ seed: seed(), weapon: store.weapon(), weapons: store.unlockedWeapons() });
+  game = createGame({ seed: seed(), weapon: store.weapon(), weapons: store.ownedWeapons(), works: store.works() });
   view.reset();
 }
 
@@ -51,11 +52,14 @@ function start() {
   held = 0;
   owed = 0;
   game = createGame({
-    seed: seed(), weapon: store.weapon(), weapons: store.unlockedWeapons(), meta: store.meta(), dread: store.dread(),
+    seed: seed(), weapon: store.weapon(), weapons: store.ownedWeapons(), meta: store.meta(), works: store.works(),
+    flame: store.flame(), start: store.startStage(),
   });
   view.reset();
   show('playing');
-  banner('Stage 1', 'Lanterns on the amber rail. A sea chest behind the green gate.');
+  if (game.stage > 1) banner(`Stage ${game.stage}`, 'The Watch marches past what gave it no trouble.');
+  else banner('Stage 1', 'Lanterns on the amber rail. A sea chest behind the green gate.');
+  if (game.phase === 'pick') dealCards();
 }
 
 function banner(title, note = '') {
@@ -103,6 +107,9 @@ function react(events) {
         if (!event.boss) banner(`Stage ${event.stage}`);
         else banner(`Stage ${event.stage}`, 'Something large is coming.');
         break;
+      case 'rank':
+        banner('The Murk deepens', 'Each of these is worth a thousand of the last.');
+        break;
       case 'met':
         if (FOES[event.kind] && event.kind !== 'grunt' && !store.seen()[event.kind]) {
           banner(FOES[event.kind].name, FOES[event.kind].note);
@@ -115,8 +122,8 @@ function react(events) {
 }
 
 function dealCards() {
-  const relic = !game.stageDone;
-  $('pick-title').textContent = relic ? 'A relic from the chest' : `Stage ${game.stage} held`;
+  $('pick-title').textContent = game.spoils > 0 ? `Spoils of the march (${game.spoils})`
+    : game.stageDone ? `Stage ${game.stage} held` : 'A relic from the chest';
   $('cards').replaceChildren(...game.cards.map((card, i) => {
     const button = el('button', { className: 'choice' },
       el('span', { className: 'icon', textContent: card.icon }),
@@ -147,9 +154,7 @@ function finish() {
   $('over-kills').textContent = short(run.kills);
   $('over-peak').textContent = short(run.peak);
   $('record').hidden = !result.record;
-  const opened = result.weapons.map((id) => `New weapon: ${WEAPONS[id].name}`);
-  if (result.dreadOpened) opened.push(`Dread ${result.dreadOpened} is open: tougher Murk, more pearls`);
-  $('opened').replaceChildren(...opened.map((text) => el('li', { textContent: text })));
+  paintOver();
   show('over');
 }
 
@@ -188,45 +193,116 @@ function frame(now) {
 // ---------------------------------------------------------------------------------------------
 // The title screen and its two sheets
 
+/** What the beacon would give for the pearls gathered since it was last lit. */
+function offer() {
+  const gain = store.emberOffer();
+  if (gain >= 1) return `Rekindling now wins ✦ ${short(gain)}, and a Watch ×${short(flameOf(store.beacon() + gain))}.`;
+  return `◦ ${short(emberNeed(1) - store.tide())} more and the beacon can be rekindled.`;
+}
+
+function paintOver() {
+  $('over-beacon').textContent = offer();
+  $('over-to-beacon').classList.toggle('ready', store.emberOffer() >= 1);
+}
+
 function paintTitle() {
   const chosen = store.weapon();
-  $('weapons').replaceChildren(...WEAPON_IDS.map((id) => {
-    const open = store.isUnlocked(id);
-    const button = el('button', {
-      className: open ? 'pill' : 'pill locked',
-      textContent: (open ? '' : '🔒 ') + WEAPONS[id].name,
-    });
+  const owned = store.ownedWeapons();
+  $('weapons').replaceChildren(...owned.map((id) => {
+    const button = el('button', { className: 'pill', textContent: WEAPONS[id].name });
     button.setAttribute('role', 'radio');
     button.setAttribute('aria-checked', String(id === chosen));
     button.addEventListener('click', () => {
-      if (open) {
-        store.setWeapon(id);
-        audio.play('card');
-        paintTitle();
-        startDemo();
-      } else {
-        audio.play('no');
-        $('weapon-note').textContent = `${WEAPONS[id].name}: ${WEAPONS[id].text.toLowerCase()} to unlock.`;
-      }
+      store.setWeapon(id);
+      audio.play('card');
+      paintTitle();
+      startDemo();
     });
     return button;
   }));
   $('weapon-note').textContent = WEAPONS[chosen].blurb;
-  $('dread-row').hidden = store.dreadOpen() === 0;
-  $('dread').textContent = `Dread ${store.dread()}`;
-  $('dread-down').disabled = store.dread() === 0;
-  $('dread-up').disabled = store.dread() >= store.dreadOpen();
+  const skip = store.skip();
+  $('march-row').hidden = skip < 2;
+  $('march').textContent = store.marching() ? `Start on stage ${skip}` : 'Start on stage 1';
+  $('march').setAttribute('aria-checked', String(store.marching()));
+  $('march-note').textContent = store.marching()
+    ? `Up to stage ${skip} gave no trouble last time. Tap to fight through from the start.`
+    : `Tap to march straight to stage ${skip}.`;
   $('title-pearls').textContent = `◦ ${short(store.pearls())}`;
-  const best = store.bestStage(store.dread());
+  $('to-beacon').hidden = store.life().runs === 0;
+  $('to-beacon').classList.toggle('ready', store.emberOffer() >= 1);
+  $('title-embers').textContent = store.beacon() ? `×${short(store.flame())}` : '';
+  const best = store.life().bestStage;
   $('title-best').replaceChildren(...(best ? ['Furthest: stage ', el('b', { textContent: best })] : ['']));
 }
+
+function paintBeacon() {
+  const gain = store.emberOffer();
+  $('beacon-note').textContent = store.beacon()
+    ? `Rekindled ${store.rekindled()} ${store.rekindled() === 1 ? 'time' : 'times'}. Every Watch is ×${short(store.flame())} as large.`
+    : 'It has gone out. Lit, it makes every Watch larger, for good.';
+  $('rekindle-note').textContent = gain >= 1
+    ? `Burn the ◦ ${short(store.tide())} gathered since it was last lit, and all the armoury bought with them. Every Watch from now on is ×${short(flameOf(store.beacon() + gain))} as large, not ×${short(store.flame())}. The longer you wait, the more it wins.`
+    : `${offer()} Rekindling burns your pearls and the armoury, and makes every Watch larger.`;
+  $('rekindle').textContent = gain >= 1 ? `Rekindle ✦ +${short(gain)}` : 'Rekindle';
+  $('rekindle').disabled = gain < 1;
+  $('rekindle').classList.remove('sure');
+  $('beacon-embers').textContent = `✦ ${short(store.embers())}`;
+
+  const levels = store.works();
+  const item = (name, tag, text, cost, done) => {
+    const button = el('button', { className: 'pill', textContent: done ? 'Yours' : `✦ ${short(cost)}`, disabled: done || store.embers() < cost });
+    return [el('li', {}, el('b', { textContent: name }, tag ? el('i', { textContent: tag }) : ''), el('span', { textContent: text }), button), button];
+  };
+  const rows = [];
+  for (const id of WEAPON_IDS.filter((each) => WEAPONS[each].cost)) {
+    const weapon = WEAPONS[id];
+    const [row, button] = item(weapon.name, '', weapon.blurb, weapon.cost, store.isOwned(id));
+    button.addEventListener('click', () => {
+      audio.play(store.buyWeapon(id) ? 'buy' : 'no');
+      paintBeacon();
+    });
+    rows.push(row);
+    if (!store.isOwned(id)) break; // one new weapon on show at a time
+  }
+  let hint = '';
+  for (const [id, work] of Object.entries(WORKS)) {
+    if (!store.workShown(id)) {
+      if (!hint && store.beacon() < work.from) hint = `Something more wakes when the beacon has burned ✦ ${short(work.from)} in all.`;
+      continue;
+    }
+    const level = levels[id];
+    const full = level >= (work.max ?? Infinity);
+    const text = id === 'drill' ? `${work.text}. Now ${Math.round(wardenShare(level) * 100)}% each.` : work.text;
+    const [row, button] = item(work.name, work.max ? `${level}/${work.max}` : `${level}`, text, workCost(id, level), false);
+    if (full) Object.assign(button, { textContent: 'Full', disabled: true });
+    button.addEventListener('click', () => {
+      audio.play(store.buyWork(id) ? 'buy' : 'no');
+      paintBeacon();
+    });
+    rows.push(row);
+  }
+  $('works').replaceChildren(...rows);
+  $('beacon-hint').textContent = hint;
+}
+
+$('rekindle').addEventListener('click', () => {
+  const button = $('rekindle');
+  if (!button.classList.contains('sure')) {
+    button.classList.add('sure');
+    button.textContent = 'Burn it all?';
+    return;
+  }
+  if (store.rekindle()) audio.play('rally');
+  paintBeacon();
+});
 
 function paintShop() {
   $('shop-pearls').textContent = `◦ ${short(store.pearls())}`;
   const levels = store.meta();
   $('goods').replaceChildren(...Object.entries(META).map(([id, good]) => {
     const level = levels[id];
-    const full = level >= good.max;
+    const full = level >= (good.max ?? Infinity);
     const cost = metaCost(id, level);
     const button = el('button', { className: 'pill', textContent: full ? 'Full' : `◦ ${short(cost)}`, disabled: full || store.pearls() < cost });
     button.addEventListener('click', () => {
@@ -234,7 +310,7 @@ function paintShop() {
       paintShop();
     });
     return el('li', {},
-      el('b', { textContent: good.name }, el('i', { textContent: `${level}/${good.max}` })),
+      el('b', { textContent: good.name }, el('i', { textContent: good.max ? `${level}/${good.max}` : `${level}` })),
       el('span', { textContent: good.text }),
       button);
   }));
@@ -245,18 +321,18 @@ function paintRecords() {
   const rows = [
     ['Furthest stage', life.bestStage], ['Runs', life.runs], ['Murk slain', short(life.kills)],
     ['Most keepers', short(life.peak)], ['Bosses downed', life.bosses], ['Chests cracked', life.vaults],
+    ['Pearls gathered', short(life.pearls)], ['Murk rank', rank(Math.max(1, life.bestStage)) + 1],
+    ['Rekindlings', store.rekindled()], ['Watch', `×${short(store.flame())}`],
   ];
-  for (let d = 1; d <= store.dreadOpen(); d++) rows.push([`Furthest, dread ${d}`, store.bestStage(d)]);
-  if (store.dreadOpen() < MAX_DREAD) rows.push([`Dread ${store.dreadOpen() + 1}`, `Stage ${DREAD_STAGE}`]);
   $('tally').replaceChildren(...rows.map(([name, value]) => el('div', {}, el('dt', { textContent: name }), el('dd', { textContent: value }))));
   $('armory').replaceChildren(...WEAPON_IDS.map((id) => {
     const weapon = WEAPONS[id];
-    const open = store.isUnlocked(id);
+    const open = store.isOwned(id);
     const dot = el('i', { className: 'dot' });
     dot.style.background = weapon.color;
     return el('li', { className: open ? '' : 'unknown' },
-      el('b', {}, dot, weapon.name),
-      el('span', { textContent: open ? weapon.blurb : `${weapon.text} to unlock.` }));
+      el('b', {}, dot, open ? weapon.name : '???'),
+      el('span', { textContent: open ? weapon.blurb : 'Bought at the beacon.' }));
   }));
   const seen = store.seen();
   $('bestiary').replaceChildren(...Object.entries(NAMES).map(([kind, foe]) => {
@@ -274,12 +350,31 @@ function toTitle() {
   show('title');
 }
 
+/** Opens the armoury or the beacon over the title or the game-over screen, and remembers which. */
+function sheet(name, paint) {
+  if (mode === 'title' || mode === 'over') from = mode;
+  paint();
+  show(name);
+}
+
+function welcome() {
+  const gathered = store.comeBack();
+  $('away').hidden = !gathered;
+  if (gathered) $('away').replaceChildren('The night watch gathered ', el('b', { textContent: `◦ ${short(gathered)}` }), ' while you were away.');
+  if (mode === 'title') paintTitle();
+}
+
 $('play').addEventListener('click', start);
 $('again').addEventListener('click', start);
 $('to-title').addEventListener('click', toTitle);
-$('to-shop').addEventListener('click', () => {
-  paintShop();
-  show('shop');
+$('to-shop').addEventListener('click', () => sheet('shop', paintShop));
+$('over-shop').addEventListener('click', () => sheet('shop', paintShop));
+$('to-beacon').addEventListener('click', () => sheet('beacon', paintBeacon));
+$('over-to-beacon').addEventListener('click', () => sheet('beacon', paintBeacon));
+$('march').addEventListener('click', () => {
+  store.setMarching(!store.marching());
+  audio.play('card');
+  paintTitle();
 });
 $('to-records').addEventListener('click', () => {
   paintRecords();
@@ -287,18 +382,15 @@ $('to-records').addEventListener('click', () => {
 });
 for (const back of document.querySelectorAll('.back')) {
   back.addEventListener('click', () => {
-    paintTitle();
-    show('title');
+    if (from === 'over' && mode !== 'records') {
+      paintOver();
+      show('over');
+    } else {
+      paintTitle();
+      show('title');
+    }
   });
 }
-$('dread-down').addEventListener('click', () => {
-  store.setDread(store.dread() - 1);
-  paintTitle();
-});
-$('dread-up').addEventListener('click', () => {
-  store.setDread(store.dread() + 1);
-  paintTitle();
-});
 
 // ---------------------------------------------------------------------------------------------
 // Playing
@@ -366,8 +458,12 @@ window.addEventListener('blur', () => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) pause();
+  if (document.hidden) {
+    pause();
+    store.leave();
+  } else welcome();
 });
+window.addEventListener('pagehide', () => store.leave());
 
 function paintMute() {
   const muted = store.isMuted();
@@ -384,4 +480,5 @@ new ResizeObserver(() => view.resize()).observe(canvas);
 view.resize();
 paintMute();
 toTitle();
+welcome();
 requestAnimationFrame(frame);

@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createGame, step, choose, summary, foeHp, gateValue, expected, isBossStage,
-  TICK, WIDTH, RAIL, SQUAD_Y, VAULT_Y,
+  createGame, step, choose, summary, foeHp, gateValue, expected, isBossStage, pay, rank, marchTo, wardenX,
+  TICK, WIDTH, RAIL, SQUAD_Y, VAULT_Y, WARDEN_Y,
 } from './engine.js';
 import { aim, pick } from './pilot.js';
-import { WEAPONS, WEAPON_IDS, FOES, CARDS, META, metaCost } from './content.js';
+import { WEAPONS, WEAPON_IDS, FOES, CARDS, META, WORKS, metaCost, workCost, emberGain, emberNeed, flameOf } from './content.js';
+import * as store from './storage.js';
 
 // A game with nothing on the causeway: no horde on its way, no lanterns, no chest.
 function quiet(options = {}) {
@@ -53,9 +54,12 @@ test('the Murk and the lanterns both grow with the stage', () => {
     assert.ok(foeHp(stage + 1) > foeHp(stage));
     assert.ok(gateValue(stage + 1) >= gateValue(stage));
     assert.ok(expected(stage + 1) > expected(stage));
+    assert.ok(pay(stage + 1) > pay(stage));
+    assert.ok(rank(stage + 1) >= rank(stage));
   }
   assert.equal(gateValue(1), 1);
-  assert.ok(foeHp(3, 2) > foeHp(3, 0));
+  assert.equal(rank(1), 0);
+  assert.ok(rank(40) >= 2, 'the Murk is a thousand times tougher every dozen stages or so');
   assert.ok(isBossStage(5) && !isBossStage(6));
 });
 
@@ -352,20 +356,144 @@ test('the same seed plays out the same way', () => {
   assert.equal(a.time, b.time);
 });
 
-test('a fresh Watch gets past the first boss, and the Murk still wins in the end', () => {
-  const stages = [1, 2, 3, 4].map((seed) => play({ seed }, 120).stage);
-  assert.ok(stages.filter((stage) => stage > 5).length >= 3, `stages reached: ${stages}`);
-  assert.ok(stages.every((stage) => stage < 120), `stages reached: ${stages}`);
+test('a fresh Watch falls early, with enough pearls to light the beacon', () => {
+  const runs = [1, 2, 3, 4].map((seed) => summary(play({ seed }, 40)));
+  const stages = runs.map((each) => each.stage);
+  assert.ok(stages.every((stage) => stage >= 3 && stage <= 8), `stages reached: ${stages}`);
+  assert.ok(runs.every((each) => each.time < 240), 'and inside four minutes');
+  assert.ok(runs.every((each) => emberGain(each.pearls) >= 1), `pearls: ${runs.map((each) => each.pearls)}`);
 });
 
-test('every weapon can carry a run, and pearls spent in the armoury carry it further', () => {
-  const full = Object.fromEntries(Object.entries(META).map(([id, good]) => [id, good.max]));
+test('the beacon makes the Watch larger, and a larger Watch gets further and gathers far more', () => {
+  const dim = summary(play({ seed: 3 }, 60));
+  const bright = summary(play({ seed: 3, flame: 100 }, 60));
+  assert.equal(createGame({ flame: 100 }).squad.n, 500);
+  assert.ok(bright.stage >= dim.stage + 6, `${dim.stage} then ${bright.stage}`);
+  assert.ok(bright.pearls > dim.pearls * 20);
+  assert.ok(bright.breeze >= dim.stage, 'and what stopped the small Watch gives the large one no trouble');
+});
+
+test('every weapon can carry a run', () => {
   for (const weapon of WEAPON_IDS) {
-    const game = play({ seed: 2, weapon, weapons: WEAPON_IDS, meta: full }, 12);
+    const game = play({ seed: 2, weapon, weapons: WEAPON_IDS, flame: 300 }, 12);
     assert.ok(game.stage >= 12, `${weapon} fell on stage ${game.stage}`);
   }
 });
 
-test('armoury prices climb', () => {
-  for (const id of Object.keys(META)) assert.ok(metaCost(id, 3) > metaCost(id, 2));
+test('a march starts past the early stages, with a Watch and cards to match', () => {
+  assert.equal(marchTo(0), 1);
+  assert.equal(marchTo(3), 2);
+  assert.equal(marchTo(40), 34);
+  const game = createGame({ seed: 4, start: 12, flame: 3 });
+  assert.equal(game.stage, 12);
+  assert.ok(game.squad.n > expected(12) * 2);
+  assert.ok(game.coins > 0, 'it is paid for the stages it passed');
+  assert.equal(game.spoils, 4);
+  assert.equal(Object.values(game.taken).reduce((a, b) => a + b), 11 - 4);
+  step(game);
+  assert.equal(game.phase, 'pick');
+  for (let i = 0; i < 4; i++) choose(game, 0);
+  assert.equal(game.phase, 'fight');
+  assert.equal(game.stage, 12);
+  assert.equal(summary(game).breeze, 11);
+});
+
+test('a stage is no trouble only if the Watch came through it nearly whole', () => {
+  const end = (lost) => {
+    const game = quiet();
+    game.stageDone = false;
+    game.squad.n = 100;
+    game.stageN = 100;
+    game.stageLost = lost;
+    step(game);
+    return game.breeze;
+  };
+  assert.equal(end(2), 1);
+  assert.equal(end(30), 0);
+});
+
+test('a bite takes at least a hundredth of the Watch, and more from a Watch the beacon has swollen', () => {
+  const game = quiet();
+  game.squad.n = 1000;
+  foe(game, 'grunt', 50, SQUAD_Y - 1, { hp: 1e9 });
+  step(game);
+  assert.equal(game.squad.n, 990);
+
+  const lit = quiet({ flame: 50 });
+  foe(lit, 'grunt', 50, SQUAD_Y - 1, { hp: 1e9 });
+  step(lit);
+  assert.equal(lit.squad.n, 250 - 50);
+});
+
+test('wardens pace from rail to rail and shoot what the Watch cannot reach', () => {
+  const game = quiet({ works: { wardens: 2, drill: 3 } });
+  game.squad.x = 10;
+  const far = foe(game, 'grunt', 80, 100, { hp: 1e6, max: 1e6 });
+  const seenAt = new Set();
+  for (let i = 0; i < 600; i++) {
+    step(game, { target: 10 });
+    seenAt.add(Math.round(wardenX(game, 0) / 10));
+  }
+  assert.ok(far.hp < far.max);
+  assert.ok(seenAt.size >= 8, 'they cover the width of the causeway');
+  assert.ok(game.shots.every((shot) => shot.y <= SQUAD_Y));
+  assert.ok(WARDEN_Y < SQUAD_Y);
+  assert.equal(quiet().wardens, 0);
+});
+
+test('prices climb, and embers come faster the more pearls are burned at once', () => {
+  for (const id of Object.keys(META)) if (META[id].max !== 1) assert.ok(metaCost(id, 3) > metaCost(id, 2));
+  for (const id of Object.keys(WORKS)) assert.ok(workCost(id, 3) > workCost(id, 2));
+  assert.equal(emberGain(emberNeed(1) - 1), 0);
+  assert.equal(emberGain(emberNeed(1)), 1);
+  assert.equal(emberGain(emberNeed(7)), 7);
+  assert.ok(emberGain(1e12) > 1e5);
+  assert.equal(flameOf(0), 1);
+});
+
+test('rekindling burns the pearls and the armoury for embers, which buy weapons and wardens for good', () => {
+  assert.equal(store.rekindle(), 0, 'there is nothing to burn at first');
+  assert.deepEqual(store.ownedWeapons(), ['bow']);
+  store.recordRun({ stage: 30, kills: 9, bosses: 1, vaults: 1, peak: 50, pearls: 40000, seen: ['grunt'], breeze: 20, start: 1, time: 200 });
+  assert.equal(store.skip(), marchTo(20));
+  assert.equal(store.startStage(), store.skip());
+  store.setMarching(false);
+  assert.equal(store.startStage(), 1);
+  assert.ok(store.buy('edge'));
+  assert.ok(store.pearls() < 40000);
+  const offer = store.emberOffer();
+  assert.equal(offer, emberGain(40000), 'pearls spent in the armoury still count');
+  assert.equal(store.rekindle(), offer);
+  assert.equal(store.pearls(), 0);
+  assert.equal(store.meta().edge, 0);
+  assert.equal(store.flame(), 1 + offer);
+  assert.equal(store.emberOffer(), 0);
+  assert.ok(store.skip() <= marchTo(20));
+
+  assert.ok(store.buyWeapon('grape'));
+  assert.ok(!store.buyWeapon('grape'));
+  assert.deepEqual(store.ownedWeapons(), ['bow', 'grape']);
+  assert.ok(store.workShown('wardens') && !store.workShown('drill'));
+  assert.ok(store.buyWork('wardens'));
+  assert.ok(store.workShown('drill'));
+  assert.equal(store.works().wardens, 1);
+  assert.equal(store.flame(), 1 + offer, 'spending embers does not dim the beacon');
+});
+
+test('the night watch gathers pearls while the game is put down, up to eight hours’ worth', () => {
+  store.leave(1000);
+  assert.equal(store.comeBack(1000 + 3600e3), 0, 'not without a night watch');
+  while (store.embers() < workCost('night', 0)) {
+    store.recordRun({ stage: 40, kills: 0, bosses: 0, vaults: 0, peak: 1, pearls: 1e9, seen: [], breeze: 30, start: 1, time: 100 });
+    store.rekindle();
+  }
+  store.recordRun({ stage: 40, kills: 0, bosses: 0, vaults: 0, peak: 1, pearls: 6000, seen: [], breeze: 30, start: 1, time: 100 });
+  assert.ok(store.buyWork('night'));
+  const before = store.pearls();
+  store.leave(1000);
+  assert.equal(store.comeBack(1000 + 3600e3), 6000 / 100 * 3600 * 0.05);
+  assert.equal(store.pearls(), before + 10800);
+  assert.equal(store.comeBack(1000 + 7200e3), 0, 'and only once');
+  store.leave(1000);
+  assert.equal(store.comeBack(1000 + 100 * 3600e3), 10800 * 8);
 });

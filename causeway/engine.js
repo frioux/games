@@ -1,12 +1,12 @@
 // The rules of Causeway, with no drawing and no clock of their own.
 //
-//   game = createGame({ seed, weapon, weapons, meta, dread })
+//   game = createGame({ seed, weapon, weapons, meta, works, flame, start })
 //   step(game, { target })   one tick; target is where on the causeway the Watch is heading (0..100)
 //   choose(game, index)      takes one of game.cards while game.phase is 'pick'
 //
 // The causeway is WIDTH wide and LENGTH long. The Murk comes from y = 0; the Watch stands at SQUAD_Y.
 // A rail runs down each edge: lanterns slide down one, and a sealed sea chest sits on the other.
-import { WEAPONS, FOES, BOSSES, CARDS } from './content.js';
+import { WEAPONS, FOES, BOSSES, CARDS, PEARL_GROWTH, wardenShare } from './content.js';
 
 export const TICK = 1 / 60;
 export const WIDTH = 100;
@@ -25,7 +25,13 @@ const SQUAD_SPEED = 75;
 const VAULT_TILES = 4;
 const VAULT_REST = 7; // seconds before a new chest washes up
 const TOUGH = 0.5; // how hard the first stage presses
-const HARDEN = 1.18; // and how much tougher the Murk gets each stage, beyond the Watch's own growth
+const BITE_SHARE = 0.01; // the least of the Watch that one bite takes, however large the Watch
+const EASY = 0.05; // a stage held with no more than this share of the Watch lost was no trouble
+const WARDEN_SPEED = 26;
+export const WARDEN_Y = SQUAD_Y - 9; // wardens patrol a little ahead of the Watch
+const SPOILS = 4; // cards the player picks after marching past the early stages; the rest come from this list, in turn
+const SEASONED = ['keen', 'swift', 'bounty', 'crit', 'keen', 'pierce', 'swift', 'blast', 'keen', 'reap', 'sapper', 'plunder'];
+const HARDEN = 1.5; // and how much tougher the Murk gets each stage, beyond the Watch's own growth
 
 /**
  * The size of Watch a stage is built for. It climbs steeply at first, when a lantern is one keeper,
@@ -36,7 +42,15 @@ export const expected = (stage) => 5 * stage ** 1.6 * 1.07 ** stage;
 export const spawnRate = (stage) => Math.min(30, 4 + 0.9 * stage);
 export const hordeSize = (stage) => Math.min(600, 60 + 16 * stage);
 /** Base health of the Murk on a stage: what a Watch of the expected size can just about hold. */
-export const foeHp = (stage, dread = 0) => ((expected(stage) * 3.2 * TOUGH * HARDEN ** (stage ** 2 / (stage + 10))) / spawnRate(stage)) * (1 + 0.5 * dread);
+export const foeHp = (stage) => (expected(stage) * 3.2 * TOUGH * HARDEN ** (stage - 1)) / spawnRate(stage);
+/** How many thousandfolds tougher the Murk is than on the first stage. The view paints each rank its own colour. */
+export const rank = (stage) => Math.floor(Math.log(foeHp(stage) / foeHp(1)) / Math.log(1000) + 1e-9);
+/** What pearls are worth on a stage: they grow as the Murk does. */
+export const pay = (stage) => PEARL_GROWTH ** (stage - 1);
+/** How many stages further a Watch this many times stronger can expect to get. */
+export const stagesWorth = (power) => Math.log(power) / Math.log(HARDEN * 1.07);
+/** The stage a run may start on, given how far the last one went without trouble. */
+export const marchTo = (breeze) => Math.max(1, breeze - Math.min(6, Math.ceil(breeze * 0.2)));
 /** Keepers in one plain lantern. A Murkling that gets through costs as many. */
 export const gateValue = (stage) => Math.max(1, Math.round((expected(stage + 1) - expected(stage)) / 20));
 /** How far the Watch spreads to either side of its centre. */
@@ -52,11 +66,20 @@ function random(game) {
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
-export function createGame({ seed = 1, weapon = 'bow', weapons = ['bow'], meta = {}, dread = 0 } = {}) {
+export function createGame({ seed = 1, weapon = 'bow', weapons = ['bow'], meta = {}, works = {}, flame = 1, start = 1 } = {}) {
   const game = {
     seed: seed | 0,
-    dread,
+    flame, // what the beacon multiplies every keeper gained by
+    start,
     meta: { recruits: 0, edge: 0, drill: 0, quarter: 0, sapper: 0, bounty: 0, vanguard: 0, rally: 0, ...meta },
+    wardens: works.wardens ?? 0,
+    wardenPower: wardenShare(works.drill ?? 0),
+    wardenCool: [],
+    spoils: 0, // card picks still owed for the stages marched past
+    breeze: start - 1, // the last stage, in an unbroken run from the start, held without trouble
+    breezing: true,
+    stageLost: 0, // keepers lost this stage, and how many there were when it began
+    stageN: 0,
     unlocked: weapons,
     weapon,
     sidearm: null, // { id, power }
@@ -94,10 +117,20 @@ export function createGame({ seed = 1, weapon = 'bow', weapons = ['bow'], meta =
     mods: null,
     events: [],
   };
-  game.squad.n = 5 + 2 * game.meta.recruits;
-  game.peak = game.squad.n;
   refresh(game);
-  startStage(game, 1);
+  // A Watch that marches past the early stages arrives as large as they would have made it.
+  const grown = start > 1 ? (expected(start) / expected(1)) * game.mods.gate : 1;
+  game.squad.n = Math.round((5 + 2 * game.meta.recruits) * flame * grown);
+  game.peak = game.squad.n;
+  // It is paid for the stages it passed, and has picked up most of their cards on the way.
+  for (let stage = 1; stage < start; stage++) game.coins += (5 + 0.1 * hordeSize(stage)) * pay(stage) * game.mods.coin;
+  game.spoils = game.picks = Math.min(SPOILS, start - 1);
+  for (let i = 0; i < start - 1 - game.spoils; i++) {
+    const id = SEASONED[i % SEASONED.length];
+    game.taken[CARDS[id].max && game.taken[id] >= CARDS[id].max ? 'keen' : id]++;
+  }
+  refresh(game);
+  startStage(game, start);
   return game;
 }
 
@@ -105,11 +138,11 @@ export function createGame({ seed = 1, weapon = 'bow', weapons = ['bow'], meta =
 function refresh(game) {
   const { meta, taken } = game;
   game.mods = {
-    dmg: (1 + 0.06 * meta.edge) * (1 + 0.25 * taken.keen),
-    rate: (1 + 0.04 * meta.drill) * (1 + 0.12 * taken.swift),
-    vault: (1 + 0.15 * meta.sapper) * (1 + 0.6 * taken.sapper),
-    gate: (1 + 0.1 * meta.quarter) * (1 + 0.25 * taken.bounty),
-    coin: (1 + 0.1 * meta.bounty) * (1 + 0.3 * taken.plunder) * (1 + 0.5 * game.dread),
+    dmg: 1.08 ** meta.edge * (1 + 0.25 * taken.keen),
+    rate: (1 + 0.05 * meta.drill) * (1 + 0.12 * taken.swift),
+    vault: (1 + 0.25 * meta.sapper) * (1 + 0.6 * taken.sapper),
+    gate: 1.08 ** meta.quarter * (1 + 0.25 * taken.bounty),
+    coin: 1.1 ** meta.bounty * (1 + 0.3 * taken.plunder),
     crit: 0.08 * taken.crit,
     pierce: taken.pierce,
     blast: taken.blast ? 3 + 2 * taken.blast : 0,
@@ -129,6 +162,8 @@ function startStage(game, stage) {
   game.bossDue = isBossStage(stage);
   game.boss = null;
   game.squad.guard = game.mods.guard;
+  game.stageLost = 0;
+  game.stageN = game.squad.n;
   game.vaultsThisStage = 0;
   // After every boss the rails change sides.
   if (stage > 1 && (stage - 1) % 5 === 0) {
@@ -137,18 +172,22 @@ function startStage(game, stage) {
   }
   if (!game.vault) newVault(game);
   game.events.push({ t: 'stage', stage, boss: game.bossDue });
+  if (stage > 1 && rank(stage) > rank(stage - 1)) game.events.push({ t: 'rank', rank: rank(stage) });
 }
+
+/** Keepers in one lantern, as this Watch counts them. */
+const lantern = (game) => Math.max(1, Math.round(gateValue(game.stage) * game.mods.gate * game.flame));
 
 function newVault(game) {
   const stage = game.stage;
-  const hp = foeHp(stage, game.dread) * spawnRate(stage) * 8 * 2 ** game.vaultsThisStage;
+  const hp = foeHp(stage) * spawnRate(stage) * 8 * 2 ** game.vaultsThisStage;
   const roll = random(game);
   const prize = roll < 0.1 ? 'relic' : roll < 0.3 ? 'coins' : 'troops';
   let tiles;
   if (prize === 'relic') tiles = [{ kind: 'relic', value: 1 }];
-  else if (prize === 'coins') tiles = Array.from({ length: VAULT_TILES }, () => ({ kind: 'coins', value: 4 + stage }));
+  else if (prize === 'coins') tiles = Array.from({ length: VAULT_TILES }, () => ({ kind: 'coins', value: 5 * pay(stage) }));
   else {
-    const value = Math.round(gateValue(stage) * 3 * game.mods.gate);
+    const value = lantern(game) * 3;
     tiles = Array.from({ length: VAULT_TILES }, () => ({ kind: 'troops', value }));
   }
   game.vault = { side: game.vaultSide, hp, max: hp, prize, tiles };
@@ -162,10 +201,10 @@ const inRail = (x, side) => (side < 0 ? x < RAIL : x > WIDTH - RAIL);
 
 function addFoe(game, kind, x, y, extra) {
   const base = FOES[kind] ?? extra;
-  const hp = base.hp * foeHp(game.stage, game.dread) * (extra?.hpScale ?? 1);
+  const hp = base.hp * foeHp(game.stage) * (extra?.hpScale ?? 1);
   const foe = {
     id: game.nextId++, kind, x, y, r: base.r, hp, max: hp,
-    speed: base.speed * Math.min(1.5, 1 + 0.012 * game.stage) * (1 + 0.05 * game.dread),
+    speed: base.speed * Math.min(1.5, 1 + 0.012 * game.stage), rank: rank(game.stage),
     bite: base.bite, coin: base.coin ?? 0, armoured: base.armoured === true,
     age: 0, phase: random(game) * 6.283, slow: 0, slowT: 0, burn: 0, burnT: 0, hurt: 0,
     dead: false, faded: false, immune: false, boss: null, clock: 0,
@@ -198,7 +237,8 @@ function pickKind(game) {
 function spawn(game) {
   const stage = game.stage;
   const rate = spawnRate(stage);
-  if (game.queue > 0 && game.foes.length < MAX_ALIVE) game.spawnOwed += rate * TICK;
+  // A causeway swept nearly clean fills up three times as fast, so a Watch far too strong for a stage is soon past it.
+  if (game.queue > 0 && game.foes.length < MAX_ALIVE) game.spawnOwed += rate * TICK * (game.foes.length < rate ? 3 : 1);
   const row = clamp(Math.round(rate / 2.5), 3, 12);
   if (game.spawnOwed >= row && game.queue > 0) {
     const count = Math.min(row, game.queue);
@@ -247,21 +287,21 @@ function damage(game, foe, amount) {
 function kill(game, foe) {
   foe.dead = true;
   game.kills++;
-  game.coins += foe.coin * (1 + 0.05 * game.stage) * game.mods.coin;
-  game.events.push({ t: 'kill', kind: foe.kind, x: foe.x, y: foe.y, r: foe.r, boss: foe.boss !== null });
+  game.coins += foe.coin * pay(game.stage) * game.mods.coin;
+  game.events.push({ t: 'kill', kind: foe.kind, x: foe.x, y: foe.y, r: foe.r, rank: foe.rank, boss: foe.boss !== null });
   if (foe.kind === 'clot') {
     for (let i = -1; i <= 1; i++) addFoe(game, 'mite', clamp(foe.x + i * 2.5, 2, WIDTH - 2), foe.y - 1);
   }
-  if (foe.kind === 'bloat') game.blasts.push({ x: foe.x, y: foe.y, r: 9, dmg: 4 * foeHp(game.stage, game.dread) });
+  if (foe.kind === 'bloat') game.blasts.push({ x: foe.x, y: foe.y, r: 9, dmg: 4 * foeHp(game.stage) });
   if (foe.boss) {
     game.bosses++;
     game.boss = null;
-    game.coins += (20 + 4 * game.stage) * game.mods.coin;
+    game.coins += 25 * pay(game.stage) * game.mods.coin;
     game.events.push({ t: 'bossdown', id: foe.boss });
   }
   if (game.mods.reapEvery && ++game.reaped >= game.mods.reapEvery) {
     game.reaped = 0;
-    gain(game, gateValue(game.stage), foe.x, foe.y);
+    gain(game, lantern(game), foe.x, foe.y);
   }
 }
 
@@ -280,8 +320,9 @@ function bite(game, foe) {
     game.events.push({ t: 'guard', x: foe.x, y: foe.y });
     return;
   }
-  const lost = Math.min(squad.n, Math.max(1, Math.round(foe.bite * gateValue(game.stage))));
+  const lost = Math.min(squad.n, Math.max(1, Math.round(foe.bite * Math.max(gateValue(game.stage) * game.flame, squad.n * BITE_SHARE))));
   squad.n -= lost;
+  game.stageLost += lost;
   game.events.push({ t: 'bite', value: lost, x: squad.x, y: SQUAD_Y });
   if (squad.n > 0) return;
   if (game.meta.rally && !game.rallied) {
@@ -378,25 +419,35 @@ function stepFoes(game) {
 // ---------------------------------------------------------------------------------------------
 // The Watch
 
-function fire(game, id, power) {
+/** One volley: from the whole Watch, or from a warden standing at wardenAt, who shoots a share of the Watch's strength. */
+function fire(game, id, power, wardenAt = null) {
   const weapon = WEAPONS[id];
   const squad = game.squad;
-  const streams = Math.min(squad.n, weapon.streams ?? MAX_STREAMS);
+  const lone = wardenAt !== null;
+  const streams = lone ? 1 : Math.min(squad.n, weapon.streams ?? MAX_STREAMS);
   const reach = halfWidth(squad.n);
+  const centre = lone ? wardenAt : squad.x;
   const dmg = (weapon.dmg * game.mods.dmg * power * squad.n) / streams;
   const pellets = weapon.pellets ?? 1;
   for (let i = 0; i < streams; i++) {
-    const x = streams === 1 ? squad.x : squad.x - reach + (2 * reach * (i + 0.5)) / streams;
+    const x = streams === 1 ? centre : centre - reach + (2 * reach * (i + 0.5)) / streams;
     for (let p = 0; p < pellets; p++) {
       const angle = pellets > 1 ? (p / (pellets - 1) - 0.5) * weapon.spread : 0;
       game.shots.push({
-        x, y: SQUAD_Y - 3, vx: Math.sin(angle) * weapon.speed, vy: -Math.cos(angle) * weapon.speed,
+        x, y: (lone ? WARDEN_Y : SQUAD_Y) - 3, vx: Math.sin(angle) * weapon.speed, vy: -Math.cos(angle) * weapon.speed,
         dmg, w: id, pierce: (weapon.pierce ?? 0) + game.mods.pierce,
         life: weapon.range ? weapon.range / weapon.speed : 9, hit: null, dead: false,
       });
     }
   }
-  game.events.push({ t: 'shoot', w: id });
+  if (!lone) game.events.push({ t: 'shoot', w: id });
+}
+
+/** Where warden i stands: they pace from rail to rail, evenly apart. */
+export function wardenX(game, i) {
+  const span = WIDTH - 16;
+  const t = ((game.time * WARDEN_SPEED) / span + (2 * i) / game.wardens) % 2;
+  return 8 + span * (t < 1 ? t : 2 - t);
 }
 
 function strike(game, shot, foe) {
@@ -490,7 +541,7 @@ function stepTiles(game) {
   game.tileClock += TICK;
   if (game.tileClock >= TILE_EVERY) {
     game.tileClock -= TILE_EVERY;
-    const value = Math.max(1, Math.round(gateValue(game.stage) * game.mods.gate));
+    const value = lantern(game);
     game.tiles.push({ id: game.nextId++, side: -game.vaultSide, y: 0, kind: 'troops', value, vault: false, gone: false });
   }
   if (!game.vault) {
@@ -508,7 +559,7 @@ function stepTiles(game) {
       if (tile.kind === 'troops') gain(game, tile.value, railX(tile.side), SQUAD_Y);
       else if (tile.kind === 'coins') {
         game.coins += tile.value * game.mods.coin;
-        game.events.push({ t: 'pearls', value: Math.round(tile.value * game.mods.coin), x: railX(tile.side), y: SQUAD_Y });
+        game.events.push({ t: 'pearls', value: tile.value * game.mods.coin, x: railX(tile.side), y: SQUAD_Y });
       } else {
         game.picks++;
         game.events.push({ t: 'relic' });
@@ -558,11 +609,12 @@ export function choose(game, index) {
     else game.sidearm = { id: card.weapon, power: 0.5 };
   }
   refresh(game);
-  if (card.id === 'recruits') gain(game, Math.round(8 * gateValue(game.stage) * game.mods.gate), game.squad.x, SQUAD_Y);
+  if (card.id === 'recruits') gain(game, 8 * lantern(game), game.squad.x, SQUAD_Y);
   if (card.id === 'guard') game.squad.guard += 6;
   game.events.push({ t: 'card', id: card.id });
   game.cards = null;
   game.picks--;
+  if (game.spoils > 0) game.spoils--;
   if (game.picks > 0) return deal(game);
   game.phase = 'fight';
   if (game.stageDone) startStage(game, game.stage + 1);
@@ -590,6 +642,13 @@ export function step(game, input = {}) {
       fire(game, slot[0], slot[1]);
     }
   });
+  for (let i = 0; i < game.wardens; i++) {
+    game.wardenCool[i] = (game.wardenCool[i] ?? i / game.wardens / WEAPONS[game.weapon].rate) - TICK;
+    if (game.wardenCool[i] <= 0) {
+      game.wardenCool[i] += 1 / (WEAPONS[game.weapon].rate * game.mods.rate);
+      fire(game, game.weapon, game.wardenPower, wardenX(game, i));
+    }
+  }
   stepShots(game);
   stepFoes(game);
   if (game.phase === 'over') return;
@@ -598,7 +657,9 @@ export function step(game, input = {}) {
   if (!game.stageDone && game.queue === 0 && !game.bossDue && game.foes.length === 0) {
     game.stageDone = true;
     game.picks++;
-    game.coins += (5 + 2 * game.stage) * game.mods.coin;
+    game.coins += 5 * pay(game.stage) * game.mods.coin;
+    if (game.breezing && game.stageLost <= game.stageN * EASY) game.breeze = game.stage;
+    else game.breezing = false;
     game.events.push({ t: 'clear', stage: game.stage });
   }
   if (game.picks > 0) deal(game);
@@ -608,6 +669,7 @@ export function step(game, input = {}) {
 export function summary(game) {
   return {
     stage: game.stage, kills: game.kills, bosses: game.bosses, vaults: game.vaults,
-    peak: game.peak, pearls: Math.floor(game.coins), dread: game.dread, seen: Object.keys(game.seen),
+    peak: game.peak, pearls: Math.floor(game.coins), seen: Object.keys(game.seen),
+    breeze: game.breeze, start: game.start, time: game.time,
   };
 }

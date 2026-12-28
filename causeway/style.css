@@ -129,6 +129,7 @@ body[data-mode='pick'] #pick,
 body[data-mode='over'] #over,
 body[data-mode='shop'] #shop,
 body[data-mode='records'] #records,
+body[data-mode='beacon'] #beacon,
 body[data-mode='paused'] #paused { visibility: visible; opacity: 1; pointer-events: auto; transition: opacity 0.25s; }
 
 #title { background: linear-gradient(rgba(6, 14, 34, 0.55), rgba(6, 14, 34, 0.25) 45%, rgba(6, 14, 34, 0.7)); justify-content: center; }
@@ -172,7 +173,15 @@ h3 { margin-top: 6px; font-size: 1.1rem; letter-spacing: 0.1em; text-transform: 
 .pill[aria-checked='true'] { background: #1f6f72; border-color: #7ff0d8; }
 .pill.locked { opacity: 0.55; }
 #weapons .pill { padding: 8px 13px; font-size: 0.92rem; }
-#dread { min-width: 6.5em; font-weight: 800; }
+.pill[aria-checked='false'][role='switch'] { opacity: 0.7; }
+.pill.ready { border-color: #ffb36b; box-shadow: 0 0 14px rgba(255, 150, 70, 0.6); }
+.ember { color: #ffb36b; }
+h3 .ember { margin-left: 6px; letter-spacing: 0; }
+#march-row { justify-items: center; }
+#over-beacon { margin-top: 14px; font-weight: 800; color: #ffb36b; }
+#rekindle-note { margin-bottom: 14px; line-height: 1.35; }
+#rekindle:disabled { filter: grayscale(0.8); opacity: 0.5; cursor: default; }
+#rekindle.sure { background: linear-gradient(180deg, #ffb36b, #e2562f); }
 
 .card {
   width: min(340px, 100%);
