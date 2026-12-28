@@ -11,6 +11,7 @@ const zeroes = (table) => Object.fromEntries(Object.keys(table).map((id) => [id,
 
 const data = {
   muted: false,
+  speed: 1, // how fast the game runs, as the player set it
   pearls: 0,
   tide: 0, // pearls gathered since the beacon was last rekindled, spent or not
   meta: zeroes(META), // the armoury, which a rekindling empties
@@ -28,6 +29,9 @@ const data = {
   seen: {},
 };
 
+/** How fast the game can be made to run. */
+export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16];
+
 const amount = (n) => (Number.isFinite(n) && n > 0 ? n : 0);
 const count = (n) => Math.floor(amount(n));
 
@@ -35,6 +39,7 @@ try {
   const saved = JSON.parse(localStorage.getItem(KEY));
   // The game before the beacon kept its own save. Only the sound setting carries over.
   data.muted = (saved ?? JSON.parse(localStorage.getItem('causeway.v1')))?.muted === true;
+  if (SPEEDS.includes(saved?.speed)) data.speed = saved.speed;
   for (const id of ['pearls', 'tide', 'embers', 'beacon', 'rekindled', 'left']) data[id] = count(saved?.[id]);
   data.pace = amount(saved?.pace);
   data.skip = Math.max(1, count(saved?.skip));
@@ -60,6 +65,18 @@ function save() {
 export const isMuted = () => data.muted;
 export function toggleMuted() {
   data.muted = !data.muted;
+  save();
+}
+
+export const speed = () => data.speed;
+/** Steps the speed up or down the list, stopping at either end. */
+export function stepSpeed(by) {
+  data.speed = SPEEDS[Math.min(SPEEDS.length - 1, Math.max(0, SPEEDS.indexOf(data.speed) + by))];
+  save();
+}
+export function setSpeed(value) {
+  if (!SPEEDS.includes(value)) return;
+  data.speed = value;
   save();
 }
 

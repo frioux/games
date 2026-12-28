@@ -28,6 +28,7 @@
         <span class="chip" id="guard" hidden></span>
         <span class="chip pearl" id="pearls">◦ 0</span>
       </div>
+      <button class="round" id="speed"></button>
       <button class="round" id="mute"></button>
     </header>
     <div id="boss" hidden><b id="boss-name"></b><div class="meter"><i id="boss-bar"></i></div></div>
@@ -117,6 +118,11 @@
         <button class="big" id="resume">Carry on</button>
         <button class="pill" id="quit">Give up</button>
       </div>
+      <div class="row" id="pace" role="group" aria-label="Speed">
+        <button class="round" id="slower" aria-label="Slower">−</button>
+        <b id="pace-now"></b>
+        <button class="round" id="faster" aria-label="Faster">+</button>
+      </div>
       <div class="card">
         <dl class="controls">
           <dt>Move</dt><dd>Drag left and right, or ← → / A D</dd>
@@ -124,6 +130,7 @@
           <dt>Lanterns</dt><dd>Stand on the amber rail as they arrive</dd>
           <dt>Sea chest</dt><dd>Shoot the gate on the green rail, then catch what spills</dd>
           <dt>Beacon</dt><dd>After a run, burn your pearls there to make every Watch larger</dd>
+          <dt>Speed</dt><dd>The × button to go faster, − and + here, or [ and ]</dd>
           <dt>Pause</dt><dd>Top left button, P or Esc</dd>
           <dt>Sound</dt><dd>Top right button</dd>
           <dt>All games</dt><dd>Give up, then the top left button</dd>

@@ -25,7 +25,7 @@ const SQUAD_SPEED = 75;
 const VAULT_TILES = 4;
 const VAULT_REST = 7; // seconds before a new chest washes up
 const TOUGH = 0.5; // how hard the first stage presses
-const BITE_SHARE = 0.01; // the least of the Watch that one bite takes, however large the Watch
+const BITE_SHARE = 0.01; // the least one bite takes: this share of the Watch at its largest, so a Watch that is losing does not lose ever more slowly
 const EASY = 0.05; // a stage held with no more than this share of the Watch lost was no trouble
 const WARDEN_SPEED = 26;
 export const WARDEN_Y = SQUAD_Y - 9; // wardens patrol a little ahead of the Watch
@@ -92,6 +92,7 @@ export function createGame({ seed = 1, weapon = 'bow', weapons = ['bow'], meta =
     time: 0,
     squad: { x: WIDTH / 2, n: 5, guard: 0 },
     peak: 0,
+    crest: 0, // the largest the Watch has been since it last rallied: bites are measured against this
     rallied: false,
     foes: [],
     shots: [],
@@ -308,6 +309,7 @@ function kill(game, foe) {
 function gain(game, amount, x, y) {
   game.squad.n += amount;
   game.peak = Math.max(game.peak, game.squad.n);
+  game.crest = Math.max(game.crest, game.squad.n);
   game.events.push({ t: 'gain', value: amount, x, y });
 }
 
@@ -320,7 +322,10 @@ function bite(game, foe) {
     game.events.push({ t: 'guard', x: foe.x, y: foe.y });
     return;
   }
-  const lost = Math.min(squad.n, Math.max(1, Math.round(foe.bite * Math.max(gateValue(game.stage) * game.flame, squad.n * BITE_SHARE))));
+  game.crest = Math.max(game.crest, squad.n);
+  // A Watch that has been worn down is bitten harder still (at half its crest, twice as hard), so one that is losing is soon lost.
+  const rout = game.crest / squad.n;
+  const lost = Math.min(squad.n, Math.max(1, Math.round(foe.bite * Math.max(gateValue(game.stage) * game.flame, game.crest * BITE_SHARE * rout))));
   squad.n -= lost;
   game.stageLost += lost;
   game.events.push({ t: 'bite', value: lost, x: squad.x, y: SQUAD_Y });
@@ -328,6 +333,7 @@ function bite(game, foe) {
   if (game.meta.rally && !game.rallied) {
     game.rallied = true;
     squad.n = Math.max(5, Math.round(game.peak * 0.3));
+    game.crest = squad.n; // a rallied Watch is measured afresh
     // The rally throws back everything close.
     for (const other of game.foes) {
       if (other.boss) other.y = Math.min(other.y, 60);
