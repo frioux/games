@@ -2,7 +2,7 @@
 // the Watch, and every spark. The scenery is painted once into a layer; the rest is drawn each frame.
 import { WIDTH, LENGTH, SQUAD_Y, RAIL, VAULT_Y, AURA, WARDEN_Y, halfWidth, wardenX } from './engine.js';
 import { WEAPONS, FOES, BOSSES } from './content.js';
-import { sprite, glowSprite, shade, ranked } from './art.js';
+import { sprite, glowSprite, forgetSprites, shade, ranked } from './art.js';
 
 const TAU = Math.PI * 2;
 const FAR = 0.45; // how much smaller the far end is drawn
@@ -44,10 +44,16 @@ const CRACKS = [
 
 export function createView(canvas) {
   const ctx = canvas.getContext('2d');
-  const light = {
-    gold: glowSprite('255,208,110'), teal: glowSprite('110,240,215'), violet: glowSprite('190,110,255'),
-    white: glowSprite('255,250,235'), ember: glowSprite('255,140,70'), ice: glowSprite('150,225,255'),
+  const LIGHTS = {
+    gold: '255,208,110', teal: '110,240,215', violet: '190,110,255',
+    white: '255,250,235', ember: '255,140,70', ice: '150,225,255',
   };
+  const light = {};
+  let probed = 0;
+  function paintLights() {
+    for (const [name, rgb] of Object.entries(LIGHTS)) light[name] = glowSprite(rgb);
+  }
+  paintLights();
   const shotLight = { bow: 'gold', grape: 'ember', harpoon: 'white', rime: 'ice', keg: 'ember', storm: 'violet', pitch: 'ember' };
 
   let w = 360;
@@ -110,6 +116,25 @@ export function createView(canvas) {
     moon = { x: Math.max(r + 6, cx - span * 0.89 - r * 0.6), y: horizon - span * 0.3 - r - 5, r };
     scene = null;
     paintVeil();
+  }
+
+  // Everything painted ahead of time lives on canvases of its own, and a browser may empty those
+  // behind our back. Paint them all again.
+  function repaint() {
+    forgetSprites();
+    paintLights();
+    scene = null;
+    paintVeil();
+  }
+
+  // The middle of a light is solid. If it reads back as nothing, the canvases have been emptied.
+  function lost() {
+    try {
+      const size = light.white.width;
+      return light.white.getContext('2d').getImageData(size >> 1, size >> 1, 1, 1).data[3] === 0;
+    } catch {
+      return false;
+    }
   }
 
   function quad(g, x0, x1, y0, y1) {
@@ -1102,7 +1127,12 @@ export function createView(canvas) {
         default:
       }
     },
+    repaint,
     draw(game, time, dt) {
+      if (time - probed > 1 || time < probed) {
+        probed = time;
+        if (lost()) repaint();
+      }
       budget = 28;
       muzzle = Math.max(0, muzzle - dt);
       gateHit = Math.max(0, gateHit - dt);

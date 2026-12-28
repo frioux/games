@@ -461,9 +461,16 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     pause();
     store.leave();
-  } else welcome();
+  } else {
+    view.repaint();
+    welcome();
+  }
 });
 window.addEventListener('pagehide', () => store.leave());
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) view.repaint();
+});
+canvas.addEventListener('contextrestored', () => view.repaint());
 
 function paintMute() {
   const muted = store.isMuted();
