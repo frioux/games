@@ -8,6 +8,7 @@ export function createAudio(isMuted) {
   let out = null;
   let noiseBuffer = null;
   let stale = false;
+  let heard = {}; // when each sound last played, on the context's clock
 
   function build(Context) {
     // Without "playback", iOS mutes Web Audio when the ringer switch is off.
@@ -20,6 +21,9 @@ export function createAudio(isMuted) {
     } catch {}
     ctx = new Context();
     noiseBuffer = null;
+    // A new context's clock starts again at nought, so times kept from the old one would
+    // silence every sound until the new clock caught up with them.
+    heard = {};
     out = ctx.createGain();
     out.gain.value = 2.2;
     out.connect(ctx.createDynamicsCompressor()).connect(ctx.destination);
@@ -144,8 +148,6 @@ export function createAudio(isMuted) {
 
   // Seconds that must pass before a busy sound is heard again.
   const GAP = { shoot: 0.11, kill: 0.05, chip: 0.07, boom: 0.09, bite: 0.08, guard: 0.08, gain: 0.07 };
-  const heard = {};
-
   return {
     play(name) {
       if (isMuted() || ctx?.state !== 'running' || !sounds[name]) return;

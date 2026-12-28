@@ -702,6 +702,15 @@ export function ranked(hex, rank) {
   return `#${hex2(r1)}${hex2(g1)}${hex2(b1)}`;
 }
 
+/**
+ * Forget every painted figure, so that each is painted again when next wanted. A browser can throw
+ * away what is on a canvas it is not showing (iOS does, after a spell in the background, or when
+ * it is short of memory), and the figure is then drawn as nothing at all.
+ */
+export function forgetSprites() {
+  cache.clear();
+}
+
 /** A figure painted once: its picture, and the same picture whited out for the instant it is hurt. */
 export function sprite(kind, color, size = 96) {
   const key = `${kind}:${size}:${color}`;
