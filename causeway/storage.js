@@ -3,7 +3,7 @@ import {
   WEAPONS, WEAPON_IDS, META, WORKS, FOES, BOSSES, NIGHT_SHARE, NIGHT_HOURS,
   metaCost, workCost, emberGain, flameOf,
 } from './content.js';
-import { marchTo, stagesWorth } from './engine.js';
+import { marchTo, stagesWorth, unpick } from './engine.js';
 
 const KEY = 'causeway.v2';
 const KINDS = [...Object.keys(FOES), ...BOSSES.map((boss) => boss.id)];
@@ -95,6 +95,7 @@ export function keptRun() {
     if (!sound) return null;
     game.boss = game.foes.find((foe) => foe.id === game.boss) ?? null;
     game.events = [];
+    if (game.phase === 'pick') unpick(game);
     return game;
   } catch {
     return null;
