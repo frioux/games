@@ -34,6 +34,8 @@
     <div id="boss" hidden><b id="boss-name"></b><div class="meter"><i id="boss-bar"></i></div></div>
     <div id="banner" aria-live="polite"><b></b><small></small></div>
 
+    <div id="tray" role="group" aria-label="Upgrades to choose from" hidden></div>
+
     <section id="title" class="panel">
       <h1>Causeway</h1>
       <p class="tag">Hold the causeway. The tide does not end.</p>
@@ -53,12 +55,6 @@
       </div>
       <p class="best" id="title-best"></p>
       <p class="best" id="away" hidden></p>
-    </section>
-
-    <section id="pick" class="panel" aria-live="polite">
-      <h2 id="pick-title">Stage held</h2>
-      <p class="note">Choose one</p>
-      <div id="cards"></div>
     </section>
 
     <section id="over" class="panel" aria-live="polite">
@@ -123,12 +119,17 @@
         <b id="pace-now"></b>
         <button class="round" id="faster" aria-label="Faster">+</button>
       </div>
+      <div id="offer" class="group" hidden>
+        <h3 id="offer-title"></h3>
+        <div id="cards"></div>
+      </div>
       <div class="card">
         <dl class="controls">
           <dt>Move</dt><dd>Drag left and right, or ← → / A D</dd>
           <dt>Shoot</dt><dd>The Watch fires by itself</dd>
           <dt>Lanterns</dt><dd>Stand on the amber rail as they arrive</dd>
           <dt>Sea chest</dt><dd>Shoot the gate on the green rail, then catch what spills</dd>
+          <dt>Upgrades</dt><dd>Tap one to take it, hold to read it, or press 1, 2 or 3. They wait until you choose, and are here too</dd>
           <dt>Beacon</dt><dd>After a run, burn your pearls there to make every Watch larger</dd>
           <dt>Speed</dt><dd>The × button to go faster, − and + here, or [ and ]</dd>
           <dt>Pause</dt><dd>Top left button, P or Esc</dd>

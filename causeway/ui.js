@@ -1,4 +1,4 @@
-// Input, the frame loop and the screens: title, playing, card pick, paused, game over, armoury, records.
+// Input, the frame loop and the screens: title, playing, paused, game over, armoury, records.
 import { createGame, step, choose, summary, rank, TICK } from './engine.js';
 import { createView, short } from './view.js';
 import { createAudio } from './audio.js';
@@ -6,7 +6,9 @@ import { aim, pick } from './pilot.js';
 import { WEAPONS, WEAPON_IDS, FOES, BOSSES, META, WORKS, metaCost, workCost, emberNeed, flameOf, wardenShare } from './content.js';
 import * as store from './storage.js';
 
-const PICK_DELAY = 450; // milliseconds before a card can be taken, so that a drag in progress takes none
+const PICK_DELAY = 450; // milliseconds before a card just dealt can be taken, so that a tap meant for something else takes none
+const READ_AFTER = 280; // milliseconds held before a card in the tray explains itself instead of being taken
+const DRAG = 12; // pixels a press on the tray may slip before it is steering
 const NAMES = { ...FOES, ...Object.fromEntries(BOSSES.map((boss) => [boss.id, boss])) };
 
 const $ = (id) => document.getElementById(id);
@@ -14,7 +16,7 @@ const canvas = $('world');
 const view = createView(canvas);
 const audio = createAudio(store.isMuted);
 
-let mode = 'title'; // 'title' | 'playing' | 'pick' | 'paused' | 'over' | 'shop' | 'beacon' | 'records'
+let mode = 'title'; // 'title' | 'playing' | 'paused' | 'over' | 'shop' | 'beacon' | 'records'
 let from = 'title'; // the screen a sheet goes back to
 let game = null;
 let demo = true; // the game behind the title screen plays itself
@@ -23,6 +25,8 @@ let held = 0; // -1, 0 or 1 from the keyboard
 let owed = 0;
 let clock = 0;
 let last = performance.now();
+let dealt = null; // the cards the page shows, and since when
+let dealtAt = 0;
 let kept = 0; // when the run was last kept, by the page's clock
 const KEEP_EVERY = 3000; // milliseconds
 const shown = {}; // what the HUD last said, so the page is only touched on a change
@@ -61,12 +65,11 @@ function start() {
   show('playing');
   if (game.stage > 1) banner(`Stage ${game.stage}`, 'The Watch marches past what gave it no trouble.');
   else banner('Stage 1', 'Lanterns on the amber rail. A sea chest behind the green gate.');
-  if (game.phase === 'pick') dealCards();
 }
 
 /** Keeps the run in progress, so that a page reloaded or thrown away does not end it. */
 function keep() {
-  if (demo || !game || !['playing', 'paused', 'pick'].includes(mode)) return;
+  if (demo || !game || !['playing', 'paused'].includes(mode)) return;
   store.keepRun(game);
   kept = performance.now();
 }
@@ -81,8 +84,7 @@ function pickUp() {
   owed = 0;
   game = run;
   view.reset();
-  if (game.phase === 'pick') dealCards();
-  else show('paused');
+  show('paused');
   return true;
 }
 
@@ -105,6 +107,7 @@ function hud() {
   set('pearls', `◦ ${short(Math.floor(game.coins))}`);
   set('guard', `🛡 ${game.squad.guard}`);
   $('guard').hidden = game.squad.guard <= 0;
+  paintCards();
   const boss = game.boss;
   $('boss').hidden = !boss;
   if (boss) {
@@ -145,30 +148,87 @@ function react(events) {
   }
 }
 
-function dealCards() {
-  $('pick-title').textContent = game.spoils > 0 ? `Spoils of the march (${game.spoils})`
-    : game.stageDone ? `Stage ${game.stage} held` : 'A relic from the chest';
-  $('cards').replaceChildren(...game.cards.map((card, i) => {
-    const button = el('button', { className: 'choice' },
-      el('span', { className: 'icon', textContent: card.icon }),
-      el('b', { textContent: card.name }, card.level > 1 ? el('i', { textContent: `×${card.level}` }) : ''),
-      el('span', { textContent: card.text }));
-    button.addEventListener('click', () => {
-      if (mode !== 'pick' || $('pick').classList.contains('wait')) return;
-      choose(game, i);
-      react(game.events);
-      if (game.phase === 'pick') dealCards();
-      else {
-        target = null;
-        show('playing');
-      }
-      keep();
-    });
+// ---------------------------------------------------------------------------------------------
+// Upgrades: in the tray while playing, and spelled out on the pause screen. The march does not wait for them.
+
+function take(i) {
+  if (demo || !['playing', 'paused'].includes(mode) || !game.cards?.[i] || !ready()) return;
+  choose(game, i);
+  react(game.events);
+  paintCards();
+  keep();
+}
+
+const ready = () => dealt === game.cards && performance.now() - dealtAt >= PICK_DELAY;
+
+/** Shows the cards on offer, if they are not the ones already showing. */
+function paintCards() {
+  const more = game.picks - 1;
+  if (game.cards && shown.more !== more) {
+    shown.more = more;
+    $('offer-title').textContent = more > 0 ? `Choose an upgrade (+${more})` : 'Choose an upgrade';
+    $('tray').dataset.more = more > 0 ? `+${more}` : '';
+  }
+  if (dealt === game.cards) return;
+  dealt = game.cards;
+  dealtAt = performance.now();
+  $('tray').hidden = $('offer').hidden = !dealt;
+  $('tray').replaceChildren(...(dealt ?? []).map(trayCard));
+  $('cards').replaceChildren(...(dealt ?? []).map((card, i) => {
+    const button = el('button', { className: 'choice' }, ...face(card));
+    button.addEventListener('click', () => take(i));
     return button;
   }));
-  $('pick').classList.add('wait');
-  setTimeout(() => $('pick').classList.remove('wait'), PICK_DELAY);
-  show('pick');
+}
+
+const face = (card) => [
+  el('span', { className: 'icon', textContent: card.icon }),
+  el('b', { textContent: card.name }, card.level > 1 ? el('i', { textContent: `×${card.level}` }) : ''),
+  el('span', { className: 'text', textContent: card.text }),
+];
+
+// A tap takes it. Holding it shows what it does, and letting go then takes nothing. The tray lies where
+// thumbs steer, so a press that slides, or that was on its way down before the cards came, steers instead.
+function trayCard(card, i) {
+  const button = el('button', {}, ...face(card));
+  button.setAttribute('aria-label', `${card.name}. ${card.text}`);
+  let press = null; // { id, x, y, at, timer, steering }
+  const letGo = () => {
+    clearTimeout(press?.timer);
+    press = null;
+    button.classList.remove('held', 'reading');
+  };
+  const steering = (event) => {
+    clearTimeout(press.timer);
+    press.steering = true;
+    button.classList.remove('held', 'reading');
+    point(event);
+  };
+  button.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    if (event.button !== 0 || press) return;
+    button.setPointerCapture?.(event.pointerId);
+    press = { id: event.pointerId, x: event.clientX, y: event.clientY, at: performance.now() };
+    if (!ready()) return steering(event);
+    press.timer = setTimeout(() => button.classList.add('reading'), READ_AFTER);
+    button.classList.add('held');
+  });
+  button.addEventListener('pointermove', (event) => {
+    if (event.pointerId !== press?.id) return;
+    if (press.steering || Math.hypot(event.clientX - press.x, event.clientY - press.y) > DRAG) steering(event);
+  });
+  button.addEventListener('pointerup', (event) => {
+    if (event.pointerId !== press?.id) return;
+    const tapped = !press.steering && performance.now() - press.at < READ_AFTER;
+    letGo();
+    if (tapped) take(i);
+  });
+  for (const type of ['pointercancel', 'lostpointercapture']) {
+    button.addEventListener(type, (event) => event.pointerId === press?.id && letGo());
+  }
+  // From the keyboard or a screen reader; a finger or mouse has been dealt with.
+  button.addEventListener('click', (event) => (event.detail ? button.blur() : take(i)));
+  return button;
 }
 
 function finish() {
@@ -188,15 +248,14 @@ function tick() {
   if (demo) {
     step(game, { target: aim(game) });
     react(game.events);
-    if (game.phase === 'pick') choose(game, pick(game));
+    if (game.cards) choose(game, pick(game));
     if (game.phase === 'over' || game.stage > 12) startDemo();
     return;
   }
   const aimAt = held ? game.squad.x + held * 100 : target;
   step(game, { target: aimAt });
   react(game.events);
-  if (game.phase === 'pick') dealCards();
-  else if (game.phase === 'over') finish();
+  if (game.phase === 'over') finish();
 }
 
 function frame(now) {
@@ -481,6 +540,11 @@ canvas.addEventListener('pointermove', (event) => {
   if (event.pointerType === 'mouse' || event.buttons || event.pressure > 0) point(event);
 });
 canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+// The mouse steers without a button held, and goes on doing so over the tray.
+$('tray').addEventListener('pointermove', (event) => {
+  if (event.pointerType === 'mouse') point(event);
+});
+$('tray').addEventListener('contextmenu', (event) => event.preventDefault());
 
 const LEFT = ['ArrowLeft', 'KeyA'];
 const RIGHT = ['ArrowRight', 'KeyD'];
@@ -501,8 +565,8 @@ window.addEventListener('keydown', (event) => {
     if (mode === 'playing' || mode === 'paused') changeSpeed(event.code === 'BracketLeft' ? -1 : 1);
     return;
   }
-  if (mode === 'pick' && ['Digit1', 'Digit2', 'Digit3'].includes(event.code)) {
-    $('cards').children[Number(event.code.slice(5)) - 1]?.click();
+  if (['Digit1', 'Digit2', 'Digit3'].includes(event.code)) {
+    if (!event.repeat) take(Number(event.code.slice(5)) - 1);
     return;
   }
   if (![...LEFT, ...RIGHT].includes(event.code)) return;

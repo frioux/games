@@ -78,9 +78,9 @@ ul { list-style: none; }
 .pearl { color: #dff6ff; }
 #guard { color: #a8e4ff; }
 
-body:not([data-mode='playing'], [data-mode='pick'], [data-mode='paused']) #hud,
+body:not([data-mode='playing'], [data-mode='paused']) #hud,
 body:not([data-mode='playing']) #pause,
-body:not([data-mode='playing'], [data-mode='pick']) #speed,
+body:not([data-mode='playing']) #speed,
 body:not([data-mode='title']) #home { display: none; }
 
 #boss {
@@ -131,7 +131,6 @@ body:not([data-mode='playing']) #banner { display: none; }
   z-index: 2;
 }
 body[data-mode='title'] #title,
-body[data-mode='pick'] #pick,
 body[data-mode='over'] #over,
 body[data-mode='shop'] #shop,
 body[data-mode='records'] #records,
@@ -139,7 +138,7 @@ body[data-mode='beacon'] #beacon,
 body[data-mode='paused'] #paused { visibility: visible; opacity: 1; pointer-events: auto; transition: opacity 0.25s; }
 
 #title { background: linear-gradient(rgba(6, 14, 34, 0.55), rgba(6, 14, 34, 0.25) 45%, rgba(6, 14, 34, 0.7)); justify-content: center; }
-#pick, #paused, #over { background: rgba(6, 14, 34, 0.72); justify-content: center; }
+#paused, #over { background: rgba(6, 14, 34, 0.72); justify-content: safe center; }
 .sheet { background: rgba(6, 14, 34, 0.93); }
 
 h1 {
@@ -224,7 +223,81 @@ dt { font-size: 0.8rem; opacity: 0.7; text-transform: uppercase; letter-spacing:
 .choice b { font-size: 1.15rem; }
 .choice b i { margin-left: 6px; font-style: normal; font-size: 0.8rem; color: var(--gold); }
 .choice span { font-size: 0.95rem; opacity: 0.9; }
-#pick.wait .choice { opacity: 0.6; pointer-events: none; }
+#offer { flex: none; justify-items: center; gap: 10px; }
+
+/* The upgrades on offer while the march goes on: in a row below the Watch. */
+#tray {
+  position: absolute;
+  left: 50%;
+  bottom: max(6px, calc(var(--safe-bottom) - 20px));
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  width: min(420px, calc(100% - 12px));
+  transform: translateX(-50%);
+  z-index: 1;
+}
+body:not([data-mode='playing']) #tray { display: none; }
+#tray button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 52px;
+  padding: 0 5px;
+  border: 2px solid rgba(255, 226, 122, 0.55);
+  border-radius: 14px;
+  background: linear-gradient(160deg, rgba(29, 49, 95, 0.92), rgba(18, 32, 63, 0.92));
+  touch-action: none;
+  animation: arrive 0.35s ease-out;
+}
+@keyframes arrive { from { opacity: 0; transform: translateY(40px); } }
+#tray button.held { border-color: var(--gold); background: #2f4d8f; }
+#tray .icon { font-size: 1.35rem; }
+#tray b { min-width: 0; font-size: 0.78rem; line-height: 1.1; text-align: left; }
+#tray b i { margin-left: 4px; font-style: normal; color: var(--gold); }
+#tray .text {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 0;
+  width: 190px;
+  padding: 8px 12px;
+  border: 1px solid rgba(255, 226, 122, 0.55);
+  border-radius: 12px;
+  background: var(--ink);
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: left;
+  visibility: hidden;
+  pointer-events: none;
+}
+#tray button:nth-child(2) .text { left: 50%; transform: translateX(-50%); }
+#tray button:nth-child(3) .text { left: auto; right: 0; }
+#tray button.reading .text { visibility: visible; }
+#tray:not([data-more=''])::after {
+  content: attr(data-more);
+  position: absolute;
+  top: -12px;
+  right: -2px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #33210a;
+  font-size: 0.8rem;
+  font-weight: 900;
+  pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  #tray button:hover .text { visibility: visible; }
+}
+/* With water to spare beside the causeway, they stand there instead. */
+@media (min-aspect-ratio: 5/4) {
+  #tray { left: auto; right: calc(var(--safe-right) + 14px); bottom: calc(var(--safe-bottom) + 14px); grid-template-columns: 1fr; width: 160px; transform: none; }
+  #tray button { justify-content: flex-start; padding: 0 10px; }
+  #tray button .text, #tray button:nth-child(n) .text { top: 50%; bottom: auto; left: auto; right: calc(100% + 10px); transform: translateY(-50%); }
+}
 
 .list { display: grid; gap: 8px; width: min(440px, 100%); text-align: left; }
 .list li {
@@ -250,6 +323,13 @@ dt { font-size: 0.8rem; opacity: 0.7; text-transform: uppercase; letter-spacing:
   .panel { gap: 10px; padding-top: calc(var(--safe-top) + 58px); justify-content: flex-start !important; }
   h1 { font-size: 2.6rem; }
 }
+@media (max-height: 560px) and (min-width: 640px) {
+  #offer, #cards { width: min(780px, 100%); }
+  #cards { grid-template-columns: repeat(3, 1fr); }
+  .choice { grid-template-columns: 32px 1fr; padding: 10px 12px; }
+  .choice .icon { font-size: 1.6rem; }
+}
 @media (prefers-reduced-motion: reduce) {
   #banner.on { animation-timing-function: step-end; }
+  #tray button { animation: none; }
 }

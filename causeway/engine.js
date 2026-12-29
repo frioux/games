@@ -2,7 +2,10 @@
 //
 //   game = createGame({ seed, weapon, weapons, meta, works, flame, start })
 //   step(game, { target })   one tick; target is where on the causeway the Watch is heading (0..100)
-//   choose(game, index)      takes one of game.cards while game.phase is 'pick'
+//   choose(game, index)      takes one of game.cards, whenever there are any
+//
+// The march does not wait for a card to be taken, and an offer never lapses. Picks earned in the meantime
+// queue in game.picks, and the next three are dealt as soon as one is taken.
 //
 // The causeway is WIDTH wide and LENGTH long. The Murk comes from y = 0; the Watch stands at SQUAD_Y.
 // A rail runs down each edge: lanterns slide down one, and a sealed sea chest sits on the other.
@@ -77,7 +80,6 @@ export function createGame({ seed = 1, weapon = 'bow', weapons = ['bow'], meta =
     wardens: works.wardens ?? 0,
     wardenPower: wardenShare(works.drill ?? 0),
     wardenCool: [],
-    spoils: 0, // card picks still owed for the stages marched past
     breeze: start - 1, // the last stage, in an unbroken run from the start, held without trouble
     breezing: true,
     stageLost: 0, // keepers lost this stage, and how many there were when it began
@@ -85,12 +87,11 @@ export function createGame({ seed = 1, weapon = 'bow', weapons = ['bow'], meta =
     unlocked: weapons,
     weapon,
     sidearm: null, // { id, power }
-    cards: null, // the three on offer while phase is 'pick'
+    cards: null, // the three on offer, until one is taken
     taken: Object.fromEntries(Object.keys(CARDS).map((id) => [id, 0])),
-    phase: 'fight', // 'fight' | 'pick' | 'over'
+    phase: 'fight', // 'fight' | 'over'
     stage: 0,
-    stageDone: false,
-    picks: 0, // card picks owed
+    picks: 0, // card picks owed, the one on offer included
     time: 0,
     squad: { x: WIDTH / 2, n: 5, guard: 0 },
     peak: 0,
@@ -127,8 +128,8 @@ export function createGame({ seed = 1, weapon = 'bow', weapons = ['bow'], meta =
   game.peak = game.squad.n;
   // It is paid for the stages it passed, and has picked up most of their cards on the way.
   for (let stage = 1; stage < start; stage++) game.coins += (5 + 0.1 * hordeSize(stage)) * pay(stage) * game.mods.coin;
-  game.spoils = game.picks = Math.min(SPOILS, start - 1);
-  for (let i = 0; i < start - 1 - game.spoils; i++) {
+  game.picks = Math.min(SPOILS, start - 1);
+  for (let i = 0; i < start - 1 - game.picks; i++) {
     const id = SEASONED[i % SEASONED.length];
     game.taken[CARDS[id].max && game.taken[id] >= CARDS[id].max ? 'keen' : id]++;
   }
@@ -159,7 +160,6 @@ function refresh(game) {
 
 function startStage(game, stage) {
   game.stage = stage;
-  game.stageDone = false;
   game.queue = hordeSize(stage);
   game.spawnOwed = 0;
   game.bossDue = isBossStage(stage);
@@ -612,11 +612,10 @@ function deal(game) {
     cards.push(card);
   }
   game.cards = cards;
-  game.phase = 'pick';
 }
 
 export function choose(game, index) {
-  const card = game.phase === 'pick' ? game.cards[index] : null;
+  const card = game.phase === 'fight' ? game.cards?.[index] : null;
   if (!card) return;
   game.events = [];
   game.taken[card.id]++;
@@ -630,10 +629,15 @@ export function choose(game, index) {
   game.events.push({ t: 'card', id: card.id });
   game.cards = null;
   game.picks--;
-  if (game.spoils > 0) game.spoils--;
-  if (game.picks > 0) return deal(game);
+  if (game.picks > 0) deal(game);
+}
+
+/** Gets a run kept by an older version going again, which stopped the march for its cards. */
+export function unpick(game) {
   game.phase = 'fight';
   if (game.stageDone) startStage(game, game.stage + 1);
+  delete game.stageDone;
+  delete game.spoils;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -670,15 +674,15 @@ export function step(game, input = {}) {
   if (game.phase === 'over') return;
   stepTiles(game);
 
-  if (!game.stageDone && game.queue === 0 && !game.bossDue && game.foes.length === 0) {
-    game.stageDone = true;
+  if (game.queue === 0 && !game.bossDue && game.foes.length === 0) {
     game.picks++;
     game.coins += 5 * pay(game.stage) * game.mods.coin;
     if (game.breezing && game.stageLost <= game.stageN * EASY) game.breeze = game.stage;
     else game.breezing = false;
     game.events.push({ t: 'clear', stage: game.stage });
+    startStage(game, game.stage + 1);
   }
-  if (game.picks > 0) deal(game);
+  if (game.picks > 0 && !game.cards) deal(game);
 }
 
 /** What a finished (or abandoned) run comes to. */

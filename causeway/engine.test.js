@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createGame, step, choose, summary, foeHp, gateValue, expected, isBossStage, pay, rank, marchTo, wardenX,
+  createGame, step, choose, unpick, summary, foeHp, gateValue, expected, isBossStage, pay, rank, marchTo, wardenX,
   TICK, WIDTH, RAIL, SQUAD_Y, VAULT_Y, WARDEN_Y,
 } from './engine.js';
 import { aim, pick } from './pilot.js';
@@ -11,11 +11,11 @@ import * as store from './storage.js';
 // A game with nothing on the causeway: no horde on its way, no lanterns, no chest.
 function quiet(options = {}) {
   const game = createGame({ seed: 7, ...options });
-  game.queue = 0;
+  game.queue = 1; // never to arrive, so that an empty causeway does not end the stage
+  game.spawnOwed = -Infinity;
   game.tileClock = -1e6;
   game.vault = null;
   game.vaultRest = 1e6;
-  game.stageDone = true; // so that an empty causeway does not end the stage
   return game;
 }
 
@@ -43,8 +43,8 @@ function run(game, seconds, input = {}) {
 function play(options, maxStage = 200) {
   const game = createGame(options);
   while (game.phase !== 'over' && game.stage < maxStage) {
-    if (game.phase === 'pick') choose(game, pick(game));
-    else step(game, { target: aim(game) });
+    step(game, { target: aim(game) });
+    if (game.cards) choose(game, pick(game));
   }
   return game;
 }
@@ -162,40 +162,67 @@ test('a gate stops shots meant for anything behind it', () => {
 
 test('a relic from the chest deals cards in the middle of a stage', () => {
   const game = quiet();
-  game.stageDone = false;
-  game.queue = 50;
   game.squad.x = RAIL / 2;
   game.tiles.push({ id: 99, side: -1, y: SQUAD_Y - 2, kind: 'relic', value: 1, vault: true, gone: false });
   run(game, 1);
-  assert.equal(game.phase, 'pick');
+  assert.equal(game.cards.length, 3);
   choose(game, 0);
-  assert.equal(game.phase, 'fight');
+  assert.equal(game.cards, null);
   assert.equal(game.stage, 1);
 });
 
-test('clearing a stage deals three different cards, and taking one starts the next stage', () => {
+test('clearing a stage deals three different cards, and the next stage does not wait for one to be taken', () => {
   const game = quiet();
-  game.stageDone = false;
-  step(game);
-  assert.equal(game.phase, 'pick');
-  assert.equal(new Set(game.cards.map((card) => card.id)).size, 3);
-  assert.ok(game.cards.every((card) => CARDS[card.id]));
+  game.queue = 0;
   const before = game.coins;
-  assert.ok(before > 0, 'a stage held pays pearls');
-  step(game); // nothing moves while the cards are out
-  assert.equal(game.time, TICK);
-  choose(game, 0);
-  assert.equal(game.phase, 'fight');
+  step(game);
   assert.equal(game.stage, 2);
   assert.ok(game.queue > 0);
+  assert.equal(new Set(game.cards.map((card) => card.id)).size, 3);
+  assert.ok(game.cards.every((card) => CARDS[card.id]));
+  assert.ok(game.coins > before, 'a stage held pays pearls');
+  const cards = game.cards;
+  run(game, 1);
+  assert.ok(game.time > 0.9, 'the march goes on');
+  assert.equal(game.cards, cards, 'and the offer stands');
+  choose(game, 0);
+  assert.equal(game.cards, null);
+  assert.equal(game.stage, 2);
+});
+
+test('picks earned while an offer stands queue up behind it', () => {
+  const game = quiet();
+  game.picks = 1;
+  step(game);
+  const first = game.cards;
+  game.picks++;
+  step(game);
+  assert.equal(game.cards, first);
+  choose(game, 0);
+  assert.ok(game.cards && game.cards !== first, 'the next is dealt at once');
+  assert.equal(game.picks, 1);
+  choose(game, 2);
+  assert.equal(game.cards, null);
+  assert.equal(game.picks, 0);
+  assert.equal(Object.values(game.taken).reduce((a, b) => a + b), 2);
+});
+
+test('a run an older version kept while it was stopped for cards goes on, its offer still standing', () => {
+  const game = createGame({ seed: 5 });
+  const cards = [{ id: 'swift' }];
+  Object.assign(game, { phase: 'pick', stageDone: true, spoils: 0, picks: 1, cards, queue: 0 });
+  unpick(game);
+  assert.equal(game.phase, 'fight');
+  assert.equal(game.stage, 2);
+  step(game);
+  assert.equal(game.cards, cards);
+  assert.equal(game.picks, 1);
 });
 
 test('cards do what they say', () => {
   const game = quiet();
   const take = (id) => {
-    game.phase = 'pick';
     game.picks = 1;
-    game.stageDone = false;
     game.cards = [{ id }];
     choose(game, 0);
   };
@@ -216,9 +243,7 @@ test('a sidearm is offered only once a second weapon is unlocked', () => {
   const offered = (weapons) => {
     const game = quiet({ weapons });
     for (let i = 0; i < 40; i++) {
-      game.phase = 'fight';
       game.picks = 1;
-      game.stageDone = false;
       step(game);
       const card = game.cards.find((each) => each.id === 'sidearm');
       if (card) return card;
@@ -330,23 +355,18 @@ test('a Pilferer eats the lanterns it walks over', () => {
 test('every fifth stage brings a boss, and it must fall before the stage ends', () => {
   const game = createGame({ seed: 5, meta: { recruits: 10 } });
   game.stage = 4;
-  game.stageDone = true;
-  game.picks = 1;
-  game.phase = 'pick';
-  game.cards = [{ id: 'swift' }];
-  game.foes = [];
-  choose(game, 0);
+  game.queue = 0;
+  step(game);
   assert.equal(game.stage, 5);
   game.squad.n = 1e9;
   const events = [];
-  while (game.phase === 'fight') {
+  while (game.stage === 5) {
     step(game, { target: aim(game) });
     events.push(...game.events);
   }
   assert.ok(events.some((event) => event.t === 'boss'));
   assert.ok(events.some((event) => event.t === 'bossdown'));
   assert.equal(game.bosses, 1);
-  assert.equal(game.phase, 'pick');
 });
 
 test('the same seed plays out the same way', () => {
@@ -388,12 +408,11 @@ test('a march starts past the early stages, with a Watch and cards to match', ()
   assert.equal(game.stage, 12);
   assert.ok(game.squad.n > expected(12) * 2);
   assert.ok(game.coins > 0, 'it is paid for the stages it passed');
-  assert.equal(game.spoils, 4);
+  assert.equal(game.picks, 4);
   assert.equal(Object.values(game.taken).reduce((a, b) => a + b), 11 - 4);
   step(game);
-  assert.equal(game.phase, 'pick');
   for (let i = 0; i < 4; i++) choose(game, 0);
-  assert.equal(game.phase, 'fight');
+  assert.equal(game.cards, null);
   assert.equal(game.stage, 12);
   assert.equal(summary(game).breeze, 11);
 });
@@ -401,7 +420,7 @@ test('a march starts past the early stages, with a Watch and cards to match', ()
 test('a stage is no trouble only if the Watch came through it nearly whole', () => {
   const end = (lost) => {
     const game = quiet();
-    game.stageDone = false;
+    game.queue = 0;
     game.squad.n = 100;
     game.stageN = 100;
     game.stageLost = lost;

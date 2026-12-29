@@ -19,7 +19,7 @@
   <p>Everyone in the game, and a hurt flash for each.</p>
   <div id="cast"></div>
   <script type="module">
-    import { createGame, step, choose, expected, TICK } from './engine.js';
+    import { createGame, step, choose, expected, unpick, TICK } from './engine.js';
     import { createView } from './view.js';
     import { aim, pick } from './pilot.js';
     import { sprite } from './art.js';
@@ -29,14 +29,14 @@
     const stage = Number(params.get('stage') ?? 8);
     const game = createGame({ seed: Number(params.get('seed') ?? 4), weapon: params.get('weapon') ?? 'bow', weapons: WEAPON_IDS });
     if (params.get('sidearm')) game.sidearm = { id: params.get('sidearm'), power: 0.5 };
-    Object.assign(game, { stage: stage - 1, stageDone: true, picks: 1, phase: 'pick', cards: [{ id: 'guard' }], foes: [] });
-    choose(game, 0);
+    Object.assign(game, { stage: stage - 1, stageDone: true, foes: [] });
+    unpick(game);
     game.squad.n = Number(params.get('n') ?? Math.round(expected(stage) * 1.4));
     const view = createView(document.getElementById('world'));
     const tick = (show) => {
       step(game, { target: aim(game) });
       if (show) game.events.forEach(view.show);
-      if (game.phase === 'pick') choose(game, pick(game));
+      if (game.cards) choose(game, pick(game));
     };
     for (let i = 0; i < Number(params.get('secs') ?? 13) / TICK; i++) tick(false);
     view.resize();
