@@ -1,10 +1,10 @@
-"""Paints Causeway's art and packs it into atlas.png and atlas.json, and the app's icons.
+"""Paints Causeway's art and packs it into atlas.png and atlas.json, and makes the app's icons and the typeface.
 
 The drawing is done with Wet Pixels (https://github.com/DeadInternetStudios/wet-pixels, MIT), which is only
-needed here: the game itself just reads the atlas. To build again after changing cast.py or scenery.py:
+needed here: the game itself just reads what this makes. To build again after changing anything here:
 
     git clone https://github.com/DeadInternetStudios/wet-pixels ../wet-pixels
-    pip install 'Pillow>=10'
+    pip install 'Pillow>=10' fonttools
     PYTHONPATH=../wet-pixels/skills/pixel/scripts python3 causeway/pixels/build.py
 
 Perspective makes everything shrink with distance. Scaling pixel art would spoil it, so each thing is drawn
@@ -17,7 +17,10 @@ from pathlib import Path
 from PIL import Image
 from wet_pixels import Drawing
 
+import typeface
 from cast import CAST, RAMPS, figure
+from icons import icons
+from menus import menus
 from scenery import PALETTE, PRIZES, fonts, prop, slabs, textures, tokens
 
 HERE = Path(__file__).parent
@@ -125,7 +128,7 @@ def main():
     for name, steps in sizes.items():
         sprites[name] = [atlas.add(prop(name, u), u) for u in steps]
     sprites["slab"] = [atlas.add(slabs(), keep=True)]
-    for name, one in {**tokens(), **textures()}.items():
+    for name, one in {**tokens(), **textures(), **icons(), **menus()}.items():
         sprites[name] = [atlas.add(one, keep=True)]
     letters = {size: {char: atlas.add(one, keep=True) for char, one in table.items()} for size, table in fonts().items()}
     sheet = atlas.pack()
@@ -133,6 +136,7 @@ def main():
     data = {"ramps": RAMPS, "palette": PALETTE, "prizes": PRIZES, "sprites": sprites, "fonts": letters}
     (HERE / "atlas.json").write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8")
     save_icon(icon())
+    typeface.save(HERE)
     print(f"{len(atlas.cels)} cels on a {sheet.width} by {sheet.height} sheet")
 
 

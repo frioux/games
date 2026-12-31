@@ -597,7 +597,7 @@ function deal(game) {
   const cards = [];
   while (cards.length < 3 && pool.length) {
     const id = pool.splice(Math.floor(random(game) * pool.length), 1)[0];
-    const card = { id, name: CARDS[id].name, text: CARDS[id].text, icon: CARDS[id].icon, level: game.taken[id] + 1 };
+    const card = { id, name: CARDS[id].name, text: CARDS[id].text, level: game.taken[id] + 1 };
     if (id === 'sidearm') {
       if (game.sidearm) {
         card.name = `${WEAPONS[game.sidearm.id].name} drill`;

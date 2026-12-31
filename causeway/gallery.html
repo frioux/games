@@ -7,7 +7,7 @@
   <style>
     body { margin: 0; background: #0a1228; color: #f1f6ff; font-family: ui-rounded, system-ui, sans-serif; }
     #world { display: block; width: 100vw; height: 100vh; height: 100dvh; image-rendering: pixelated; }
-    #cast { display: flex; flex-wrap: wrap; gap: 12px; padding: 16px; }
+    #cast, #icons { display: flex; flex-wrap: wrap; gap: 12px; padding: 16px; }
     figure { margin: 0; padding: 8px; border-radius: 12px; background: #2a3158; display: flex; gap: 8px; align-items: end; font-size: 0.85rem; }
     figure canvas { display: block; image-rendering: pixelated; }
     p { padding: 0 16px; opacity: 0.8; }
@@ -18,11 +18,13 @@
   <canvas id="world"></canvas>
   <p>Everyone in the game, near and far, their walk, and how they look when hurt.</p>
   <div id="cast"></div>
+  <p>Everything that can be picked, bought or pressed.</p>
+  <div id="icons"></div>
   <script type="module">
     import { createGame, step, choose, expected, unpick, TICK } from './engine.js';
     import { createView } from './view.js';
     import { aim, pick } from './pilot.js';
-    import { cel, stamp } from './art.js';
+    import { cel, stamp, NAMES } from './art.js';
     import { FOES, BOSSES, WEAPON_IDS } from './content.js';
 
     const params = new URLSearchParams(location.search);
@@ -71,6 +73,17 @@
       }
       figure.append(who.name);
       document.getElementById('cast').append(figure);
+    }
+    for (const name of NAMES.filter((each) => /^(card|good|work|arm|key|frame)-|^(title|pearl|ember|ward|star)$/.test(each))) {
+      const figure = document.createElement('figure');
+      const made = cel(name);
+      const canvas = document.createElement('canvas');
+      canvas.width = made.w;
+      canvas.height = made.h;
+      canvas.style.width = `${made.w * 3}px`;
+      stamp(canvas.getContext('2d'), made, made.x, made.y);
+      figure.append(canvas, name);
+      document.getElementById('icons').append(figure);
     }
   </script>
 </body>

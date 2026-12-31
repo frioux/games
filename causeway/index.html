@@ -13,6 +13,8 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="preload" href="pixels/causeway-regular.woff" as="font" type="font/woff" crossorigin>
+  <link rel="preload" href="pixels/causeway-bold.woff" as="font" type="font/woff" crossorigin>
   <link rel="stylesheet" href="style.css">
   <script type="module" src="ui.js"></script>
 </head>
@@ -21,12 +23,12 @@
     <canvas id="world" aria-label="Causeway. Drag left and right, or use the arrow keys, to move the Watch."></canvas>
 
     <header class="bar">
-      <a class="round" id="home" href="../" aria-label="All games">←</a>
-      <button class="round" id="pause" aria-label="Pause">Ⅱ</button>
+      <a class="round" id="home" href="../" aria-label="All games"><i data-art="key-back"></i></a>
+      <button class="round" id="pause" aria-label="Pause"><i data-art="key-pause"></i></button>
       <div id="hud">
         <span class="chip" id="stage">Stage 1</span>
         <span class="chip" id="guard" hidden></span>
-        <span class="chip pearl" id="pearls">◦ 0</span>
+        <span class="chip pearl" id="pearls"></span>
       </div>
       <button class="round" id="speed"></button>
       <button class="round" id="mute"></button>
@@ -37,7 +39,7 @@
     <div id="tray" role="group" aria-label="Upgrades to choose from" hidden></div>
 
     <section id="title" class="panel">
-      <h1>Causeway</h1>
+      <h1 aria-label="Causeway"><i data-art="title"></i></h1>
       <p class="tag">Hold the causeway. The tide does not end.</p>
       <button class="big" id="play">Stand watch</button>
       <div class="group">
@@ -60,7 +62,7 @@
     <section id="over" class="panel" aria-live="polite">
       <div class="card">
         <h2>The Watch has fallen</h2>
-        <p id="record" hidden>✦ Furthest yet ✦</p>
+        <p id="record" hidden><i data-art="star"></i> Furthest yet <i data-art="star"></i></p>
         <dl class="stats">
           <div><dt>Stage</dt><dd id="over-stage">1</dd></div>
           <div><dt>Pearls</dt><dd id="over-pearls">0</dd></div>

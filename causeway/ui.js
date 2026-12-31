@@ -4,6 +4,7 @@ import { createView, short } from './view.js';
 import { createAudio } from './audio.js';
 import { aim, pick } from './pilot.js';
 import { WEAPONS, WEAPON_IDS, FOES, BOSSES, META, WORKS, metaCost, workCost, emberNeed, flameOf, wardenShare } from './content.js';
+import { picture, roomy, FRAMES } from './art.js';
 import * as store from './storage.js';
 
 const PICK_DELAY = 450; // milliseconds before a card just dealt can be taken, so that a tap meant for something else takes none
@@ -35,6 +36,46 @@ function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
   return node;
+}
+
+/** Something from the atlas, to set in the page. Its size is in our pixels; the stylesheet says how big those are. */
+function art(name, u) {
+  return dress(el('i'), name, u);
+}
+function dress(node, name, u) {
+  const { url, w, h } = picture(name, u);
+  node.classList.add('art');
+  node.style.cssText = `--w:${w};--h:${h};background-image:${url}`;
+  return node;
+}
+
+/** Puts words in a node, with every ◦, ✦ and ◈ among them drawn as a pearl, an ember or a shield. */
+const TOKENS = { '◦': ['pearl', 'Pearls'], '✦': ['ember', 'Embers'], '◈': ['ward', 'Bites the Watch can shrug off'] };
+function put(node, text) {
+  node.replaceChildren(...String(text).split(/([◦✦◈]) ?/).filter(Boolean).map((part) => {
+    if (!TOKENS[part]) return part;
+    const [name, label] = TOKENS[part];
+    const token = art(name);
+    token.classList.add('token');
+    token.setAttribute('role', 'img');
+    token.setAttribute('aria-label', label);
+    return token;
+  }));
+  return node;
+}
+
+/**
+ * How big our pixels are on the page. Each kind is a whole number of the screen's own, so that they all come out
+ * the same size and sharp: fine for small print (tiny where there is no room even for that), dot for most things, fat for headings, and logo for the title.
+ */
+function sizePixels() {
+  const ratio = window.devicePixelRatio || 1;
+  const set = (name, size) => document.documentElement.style.setProperty(`--${name}`, `${size}px`);
+  const wide = innerWidth;
+  for (const [name, size] of Object.entries({ fine: 1.5, dot: 2, fat: 3, vast: wide < 600 ? 3 : 4 })) set(name, Math.max(1, Math.round(size * ratio)) / ratio);
+  set('tiny', Math.ceil(1.2 * ratio) / ratio);
+  const logo = Math.min((wide - 24) / picture('title').w, innerHeight / 150, 5);
+  set('logo', Math.max(1, Math.floor(logo * ratio)) / ratio);
 }
 
 function show(next) {
@@ -101,11 +142,11 @@ function hud() {
   const set = (id, text) => {
     if (shown[id] === text) return;
     shown[id] = text;
-    $(id).textContent = text;
+    put($(id), text);
   };
   set('stage', `Stage ${game.stage}`);
   set('pearls', `◦ ${short(Math.floor(game.coins))}`);
-  set('guard', `🛡 ${game.squad.guard}`);
+  set('guard', `◈ ${game.squad.guard}`);
   $('guard').hidden = game.squad.guard <= 0;
   paintCards();
   const boss = game.boss;
@@ -182,7 +223,7 @@ function paintCards() {
 }
 
 const face = (card) => [
-  el('span', { className: 'icon', textContent: card.icon }),
+  art(`card-${card.id}`),
   el('b', { textContent: card.name }, card.level > 1 ? el('i', { textContent: `×${card.level}` }) : ''),
   el('span', { className: 'text', textContent: card.text }),
 ];
@@ -236,7 +277,7 @@ function finish() {
   const result = store.recordRun(run);
   store.dropRun();
   $('over-stage').textContent = run.stage;
-  $('over-pearls').textContent = `◦ ${short(run.pearls)}`;
+  put($('over-pearls'), `◦ ${short(run.pearls)}`);
   $('over-kills').textContent = short(run.kills);
   $('over-peak').textContent = short(run.peak);
   $('record').hidden = !result.record;
@@ -292,7 +333,7 @@ function offer() {
 }
 
 function paintOver() {
-  $('over-beacon').textContent = offer();
+  put($('over-beacon'), offer());
   $('over-to-beacon').classList.toggle('ready', store.emberOffer() >= 1);
 }
 
@@ -300,7 +341,8 @@ function paintTitle() {
   const chosen = store.weapon();
   const owned = store.ownedWeapons();
   $('weapons').replaceChildren(...owned.map((id) => {
-    const button = el('button', { className: 'pill', textContent: WEAPONS[id].name });
+    const button = el('button', { className: 'round', title: WEAPONS[id].name }, art(`arm-${id}`));
+    button.setAttribute('aria-label', WEAPONS[id].name);
     button.setAttribute('role', 'radio');
     button.setAttribute('aria-checked', String(id === chosen));
     button.addEventListener('click', () => {
@@ -311,7 +353,7 @@ function paintTitle() {
     });
     return button;
   }));
-  $('weapon-note').textContent = WEAPONS[chosen].blurb;
+  $('weapon-note').replaceChildren(el('b', { textContent: WEAPONS[chosen].name }), ` ${WEAPONS[chosen].blurb}`);
   const skip = store.skip();
   $('march-row').hidden = skip < 2;
   $('march').textContent = store.marching() ? `Start on stage ${skip}` : 'Start on stage 1';
@@ -319,7 +361,7 @@ function paintTitle() {
   $('march-note').textContent = store.marching()
     ? `Up to stage ${skip} gave no trouble last time. Tap to fight through from the start.`
     : `Tap to march straight to stage ${skip}.`;
-  $('title-pearls').textContent = `◦ ${short(store.pearls())}`;
+  put($('title-pearls'), `◦ ${short(store.pearls())}`);
   $('to-beacon').hidden = store.life().runs === 0;
   $('to-beacon').classList.toggle('ready', store.emberOffer() >= 1);
   $('title-embers').textContent = store.beacon() ? `×${short(store.flame())}` : '';
@@ -332,23 +374,23 @@ function paintBeacon() {
   $('beacon-note').textContent = store.beacon()
     ? `Rekindled ${store.rekindled()} ${store.rekindled() === 1 ? 'time' : 'times'}. Every Watch is ×${short(store.flame())} as large.`
     : 'It has gone out. Lit, it makes every Watch larger, for good.';
-  $('rekindle-note').textContent = gain >= 1
+  put($('rekindle-note'), gain >= 1
     ? `Burn the ◦ ${short(store.tide())} gathered since it was last lit, and all the armoury bought with them. Every Watch from now on is ×${short(flameOf(store.beacon() + gain))} as large, not ×${short(store.flame())}. The longer you wait, the more it wins.`
-    : `${offer()} Rekindling burns your pearls and the armoury, and makes every Watch larger.`;
-  $('rekindle').textContent = gain >= 1 ? `Rekindle ✦ +${short(gain)}` : 'Rekindle';
+    : `${offer()} Rekindling burns your pearls and the armoury, and makes every Watch larger.`);
+  put($('rekindle'), gain >= 1 ? `Rekindle ✦ +${short(gain)}` : 'Rekindle');
   $('rekindle').disabled = gain < 1;
   $('rekindle').classList.remove('sure');
-  $('beacon-embers').textContent = `✦ ${short(store.embers())}`;
+  put($('beacon-embers'), `✦ ${short(store.embers())}`);
 
   const levels = store.works();
-  const item = (name, tag, text, cost, done) => {
-    const button = el('button', { className: 'pill', textContent: done ? 'Yours' : `✦ ${short(cost)}`, disabled: done || store.embers() < cost });
-    return [el('li', {}, el('b', { textContent: name }, tag ? el('i', { textContent: tag }) : ''), el('span', { textContent: text }), button), button];
+  const item = (picked, name, tag, text, cost, done) => {
+    const button = put(el('button', { className: 'pill', disabled: done || store.embers() < cost }), done ? 'Yours' : `✦ ${short(cost)}`);
+    return [el('li', {}, art(picked), el('b', { textContent: name }, tag ? el('i', { textContent: tag }) : ''), el('span', { textContent: text }), button), button];
   };
   const rows = [];
   for (const id of WEAPON_IDS.filter((each) => WEAPONS[each].cost)) {
     const weapon = WEAPONS[id];
-    const [row, button] = item(weapon.name, '', weapon.blurb, weapon.cost, store.isOwned(id));
+    const [row, button] = item(`arm-${id}`, weapon.name, '', weapon.blurb, weapon.cost, store.isOwned(id));
     button.addEventListener('click', () => {
       audio.play(store.buyWeapon(id) ? 'buy' : 'no');
       paintBeacon();
@@ -365,7 +407,7 @@ function paintBeacon() {
     const level = levels[id];
     const full = level >= (work.max ?? Infinity);
     const text = id === 'drill' ? `${work.text}. Now ${Math.round(wardenShare(level) * 100)}% each.` : work.text;
-    const [row, button] = item(work.name, work.max ? `${level}/${work.max}` : `${level}`, text, workCost(id, level), false);
+    const [row, button] = item(`work-${id}`, work.name, work.max ? `${level}/${work.max}` : `${level}`, text, workCost(id, level), false);
     if (full) Object.assign(button, { textContent: 'Full', disabled: true });
     button.addEventListener('click', () => {
       audio.play(store.buyWork(id) ? 'buy' : 'no');
@@ -374,7 +416,7 @@ function paintBeacon() {
     rows.push(row);
   }
   $('works').replaceChildren(...rows);
-  $('beacon-hint').textContent = hint;
+  put($('beacon-hint'), hint);
 }
 
 $('rekindle').addEventListener('click', () => {
@@ -389,18 +431,19 @@ $('rekindle').addEventListener('click', () => {
 });
 
 function paintShop() {
-  $('shop-pearls').textContent = `◦ ${short(store.pearls())}`;
+  put($('shop-pearls'), `◦ ${short(store.pearls())}`);
   const levels = store.meta();
   $('goods').replaceChildren(...Object.entries(META).map(([id, good]) => {
     const level = levels[id];
     const full = level >= (good.max ?? Infinity);
     const cost = metaCost(id, level);
-    const button = el('button', { className: 'pill', textContent: full ? 'Full' : `◦ ${short(cost)}`, disabled: full || store.pearls() < cost });
+    const button = put(el('button', { className: 'pill', disabled: full || store.pearls() < cost }), full ? 'Full' : `◦ ${short(cost)}`);
     button.addEventListener('click', () => {
       audio.play(store.buy(id) ? 'buy' : 'no');
       paintShop();
     });
     return el('li', {},
+      art(`good-${id}`),
       el('b', { textContent: good.name }, el('i', { textContent: good.max ? `${level}/${good.max}` : `${level}` })),
       el('span', { textContent: good.text }),
       button);
@@ -419,18 +462,16 @@ function paintRecords() {
   $('armory').replaceChildren(...WEAPON_IDS.map((id) => {
     const weapon = WEAPONS[id];
     const open = store.isOwned(id);
-    const dot = el('i', { className: 'dot' });
-    dot.style.background = weapon.color;
     return el('li', { className: open ? '' : 'unknown' },
-      el('b', {}, dot, open ? weapon.name : '???'),
+      art(open ? `arm-${id}` : 'key-unknown'),
+      el('b', { textContent: open ? weapon.name : '???' }),
       el('span', { textContent: open ? weapon.blurb : 'Bought at the beacon.' }));
   }));
   const seen = store.seen();
   $('bestiary').replaceChildren(...Object.entries(NAMES).map(([kind, foe]) => {
-    const dot = el('i', { className: 'dot' });
-    dot.style.background = seen[kind] ? foe.color : '#555';
     return el('li', { className: seen[kind] ? '' : 'unknown' },
-      el('b', {}, dot, seen[kind] ? foe.name : '???'),
+      seen[kind] ? art(kind, roomy(kind, 24)) : art('key-unknown'),
+      el('b', { textContent: seen[kind] ? foe.name : '???' }),
       el('span', { textContent: seen[kind] ? foe.note : 'Not met yet.' }));
   }));
 }
@@ -451,7 +492,7 @@ function sheet(name, paint) {
 function welcome() {
   const gathered = store.comeBack();
   $('away').hidden = !gathered;
-  if (gathered) $('away').replaceChildren('The night watch gathered ', el('b', { textContent: `◦ ${short(gathered)}` }), ' while you were away.');
+  if (gathered) $('away').replaceChildren('The night watch gathered ', put(el('b'), `◦ ${short(gathered)}`), ' while you were away.');
   if (mode === 'title') paintTitle();
 }
 
@@ -604,7 +645,7 @@ canvas.addEventListener('contextrestored', () => view.repaint());
 
 function paintMute() {
   const muted = store.isMuted();
-  $('mute').textContent = muted ? '🔇' : '🔊';
+  $('mute').replaceChildren(art(muted ? 'key-mute' : 'key-sound'));
   $('mute').setAttribute('aria-label', muted ? 'Turn sound on' : 'Turn sound off');
 }
 $('mute').addEventListener('click', (event) => {
@@ -613,7 +654,13 @@ $('mute').addEventListener('click', (event) => {
   if (event.detail) event.currentTarget.blur();
 });
 
-new ResizeObserver(() => view.resize()).observe(canvas);
+for (const name of FRAMES) document.documentElement.style.setProperty(`--${name}`, picture(name).url);
+for (const node of document.querySelectorAll('[data-art]')) dress(node, node.dataset.art);
+sizePixels();
+new ResizeObserver(() => {
+  sizePixels();
+  view.resize();
+}).observe(canvas);
 view.resize();
 paintMute();
 paintSpeed();

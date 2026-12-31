@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { FOES, BOSSES } from '../content.js';
+import { FOES, BOSSES, CARDS, META, WORKS, WEAPONS } from '../content.js';
 
 const read = (file) => readFileSync(new URL(file, import.meta.url));
 const atlas = JSON.parse(read('atlas.json'));
@@ -25,4 +25,16 @@ test('every cel lies on the sheet', () => {
 test('whatever the game writes can be lettered', () => {
   for (const char of '0123456789+.kMBe∞') assert.ok(atlas.fonts.small[char] && atlas.fonts.mid[char] && atlas.fonts.large[char], char);
   for (const char of '−!pearlssnatched') assert.ok(atlas.fonts.mid[char], char);
+});
+
+test('everything that can be picked, bought or carried has an icon', () => {
+  for (const [kind, table] of Object.entries({ card: CARDS, good: META, work: WORKS, arm: WEAPONS })) {
+    for (const id of Object.keys(table)) assert.ok(atlas.sprites[`${kind}-${id}`], `${kind}-${id}`);
+  }
+});
+
+test('every picture and frame the page names is on the sheet', () => {
+  const named = [...read('../index.html').toString().matchAll(/data-art="([^"]+)"/g), ...read('../style.css').toString().matchAll(/var\(--(frame-[a-z]+)\)/g)];
+  assert.ok(named.length > 5);
+  for (const [, name] of named) assert.ok(atlas.sprites[name], name);
 });
