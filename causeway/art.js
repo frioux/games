@@ -7,14 +7,8 @@
 const at = (file) => new URL(`pixels/${file}`, import.meta.url);
 
 const sheet = new Image();
-sheet.src = at('atlas.png');
-const [atlas] = await Promise.all([
-  fetch(at('atlas.json')).then((got) => {
-    if (!got.ok) throw new Error(`atlas.json: ${got.status}`);
-    return got.json();
-  }),
-  sheet.decode(),
-]);
+let atlas;
+let pixels; // the sheet's own, kept in plain memory for recolouring and for reading tones out of
 
 function sheetOf(w, h) {
   const canvas = document.createElement('canvas');
@@ -23,22 +17,35 @@ function sheetOf(w, h) {
   return [canvas, canvas.getContext('2d')];
 }
 
-// The atlas's pixels, kept in plain memory for recolouring and for reading tones out of.
-const pixels = (() => {
-  const [, g] = sheetOf(sheet.naturalWidth, sheet.naturalHeight);
-  g.drawImage(sheet, 0, 0);
-  return g.getImageData(0, 0, sheet.naturalWidth, sheet.naturalHeight);
-})();
-
-export const PALETTE = atlas.palette;
-export const PRIZES = atlas.prizes;
-
 const rgb = (hex) => {
   const n = parseInt(hex.slice(1), 16);
   return [n >> 16, (n >> 8) & 255, n & 255];
 };
-/** The palette again, as [r, g, b] triples. */
-export const TONES = Object.fromEntries(Object.entries(PALETTE).map(([name, tones]) => [name, tones.map(rgb)]));
+
+export let PALETTE;
+export let TONES; // the palette again, as [r, g, b] triples
+export let PRIZES;
+
+/**
+ * Fetches the art. The page must wait for this before it makes a view. (This file does not wait for it
+ * itself: Safari trips over a module that does so when two others import it.)
+ */
+export async function loadArt() {
+  const drawn = new Promise((resolve, reject) => {
+    sheet.onload = resolve;
+    sheet.onerror = () => reject(new Error('atlas.png did not load'));
+  });
+  sheet.src = at('atlas.png');
+  const [got] = await Promise.all([fetch(at('atlas.json')), drawn]);
+  if (!got.ok) throw new Error(`atlas.json: ${got.status}`);
+  atlas = await got.json();
+  const [, g] = sheetOf(sheet.naturalWidth, sheet.naturalHeight);
+  g.drawImage(sheet, 0, 0);
+  pixels = g.getImageData(0, 0, sheet.naturalWidth, sheet.naturalHeight);
+  PALETTE = atlas.palette;
+  TONES = Object.fromEntries(Object.entries(PALETTE).map(([name, tones]) => [name, tones.map(rgb)]));
+  PRIZES = atlas.prizes;
+}
 
 /** One frame's pixel in the atlas, as [r, g, b, a]. */
 export function peek(name, frame, x, y) {

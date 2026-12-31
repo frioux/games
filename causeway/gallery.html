@@ -18,13 +18,20 @@
   <canvas id="world"></canvas>
   <p>Everyone in the game, near and far, their walk, and how they look when hurt.</p>
   <div id="cast"></div>
+  <script>
+    // Say what went wrong rather than show nothing.
+    const complain = (what) => document.body.prepend(Object.assign(document.createElement('p'), { textContent: `Could not start: ${what}` }));
+    addEventListener('error', (event) => complain(event.message));
+    addEventListener('unhandledrejection', (event) => complain(event.reason));
+  </script>
   <script type="module">
     import { createGame, step, choose, expected, unpick, TICK } from './engine.js';
     import { createView } from './view.js';
     import { aim, pick } from './pilot.js';
-    import { cel, stamp } from './art.js';
+    import { loadArt, cel, stamp } from './art.js';
     import { FOES, BOSSES, WEAPON_IDS } from './content.js';
 
+    await loadArt();
     const params = new URLSearchParams(location.search);
     const stage = Number(params.get('stage') ?? 8);
     const game = createGame({ seed: Number(params.get('seed') ?? 4), weapon: params.get('weapon') ?? 'bow', weapons: WEAPON_IDS });

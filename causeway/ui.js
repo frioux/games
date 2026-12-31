@@ -1,6 +1,7 @@
 // Input, the frame loop and the screens: title, playing, paused, game over, armoury, records.
 import { createGame, step, choose, summary, rank, TICK } from './engine.js';
 import { createView, short } from './view.js';
+import { loadArt } from './art.js';
 import { createAudio } from './audio.js';
 import { aim, pick } from './pilot.js';
 import { WEAPONS, WEAPON_IDS, FOES, BOSSES, META, WORKS, metaCost, workCost, emberNeed, flameOf, wardenShare } from './content.js';
@@ -13,6 +14,7 @@ const NAMES = { ...FOES, ...Object.fromEntries(BOSSES.map((boss) => [boss.id, bo
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('world');
+await loadArt();
 const view = createView(canvas);
 const audio = createAudio(store.isMuted);
 
