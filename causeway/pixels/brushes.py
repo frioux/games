@@ -1,5 +1,8 @@
 """Brushes shared by the cast and the scenery: shapes given in a figure's own units, laid down as hard
-pixels on a Wet Pixels cel at whatever size is asked for, so that every size is drawn and none is scaled."""
+pixels on a Wet Pixels cel at whatever size is asked for, so that every size is drawn and none is scaled.
+
+Under the paint lies a Wet Pixels normal layer, filled in by the same strokes: which way each pixel faces,
+red to the right and green upwards. The game lights the figures by it."""
 
 import math
 
@@ -29,6 +32,18 @@ def ellipse(x, y, rx, ry=None, tilt=0, n=28):
     return [(x + rx * math.cos(a) * c - ry * math.sin(a) * s, y + rx * math.cos(a) * s + ry * math.sin(a) * c) for a in turns]
 
 
+def facing(nx, ny):
+    """A normal as a colour. ny is downwards here, like everything else drawn, and a sixteenth is near enough."""
+    long = max(1, math.hypot(nx, ny))
+    return tuple(128 + 16 * round(v / long * 7) for v in (nx, -ny)) + (255, 255)
+
+
+def shifted(mask, dx, dy):
+    moved = Image.new("L", mask.size)
+    moved.paste(mask, (dx, dy))
+    return moved
+
+
 def flip(points):
     return [(-x, y) for x, y in points]
 
@@ -39,6 +54,9 @@ class Figure:
     def __init__(self, drawing, frame, u, squash=(1, 1)):
         self.pen = drawing.cel("ink", frame)
         self.image = self.pen.image
+        if not drawing.has("normals"):
+            drawing.add_layer("normals", "normal")
+        self.normals = drawing.cel("normals", frame).image
         self.w, self.h = drawing.size
         self.px, self.py = drawing.pivot
         self.u = u
@@ -54,6 +72,17 @@ class Figure:
 
     def lay(self, mask, color):
         self.image.paste(self.pen.color(color), (0, 0), mask)
+        self.bevel(self.normals, mask)
+
+    def bevel(self, onto, mask, lean=0.7):
+        """Face a shape forwards, but for its edges, which turn away by one pixel."""
+        onto.paste(facing(0, 0), (0, 0), mask)
+        side = {d: ImageChops.subtract(mask, shifted(mask, -d[0], -d[1])) for d in ((1, 0), (-1, 0), (0, 1), (0, -1))}
+        for (dx, dy), edge in side.items():
+            onto.paste(facing(dx * lean, dy * lean), (0, 0), edge)
+        for dx in (1, -1):
+            for dy in (1, -1):
+                onto.paste(facing(dx * lean, dy * lean), (0, 0), ImageChops.darker(side[dx, 0], side[0, dy]))
 
     def flat(self, points, color, cover=0.5):
         self.lay(self.mask(points, cover), color)
@@ -71,7 +100,7 @@ class Figure:
         x0, y0, x1, y1 = box
         cx, cy, rx, ry = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2
         tones = [self.pen.color(c) for c in ramp]
-        inside, put = mask.load(), self.image.load()
+        inside, put, turn = mask.load(), self.image.load(), self.normals.load()
         for y in range(y0, y1):
             ny = (y + 0.5 - cy) / ry
             for x in range(x0, x1):
@@ -79,6 +108,7 @@ class Figure:
                     nx = (x + 0.5 - cx) / rx
                     v = -0.5 * nx - 0.8 * ny - 0.35 * max(0, nx * nx + ny * ny - 0.55) + light
                     put[x, y] = tones[4 if v > 0.72 else 3 if v > 0.36 else 2 if v > -0.3 else 1 if v > -0.72 else 0]
+                    turn[x, y] = facing(nx, ny)
 
     def line(self, points, width, color):
         """A stroke `width` units thick, never thinner than a pixel."""
@@ -128,10 +158,14 @@ class Figure:
         solid = self.image.getchannel("A").point(lambda v: 255 if v else 0)
         grown = solid
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            moved = Image.new("L", solid.size)
-            moved.paste(solid, (dx, dy))
-            grown = ImageChops.lighter(grown, moved)
-        self.lay(ImageChops.subtract(grown, solid), color)
+            grown = ImageChops.lighter(grown, shifted(solid, dx, dy))
+        rim = ImageChops.subtract(grown, solid)
+        self.image.paste(self.pen.color(color), (0, 0), rim)
+        # The line, and any stroke with nothing laid under it, faces the way the whole silhouette does.
+        whole = Image.new("RGBA", solid.size)
+        self.bevel(whole, grown)
+        bare = self.normals.getchannel("A").point(lambda v: 0 if v else 255)
+        self.normals.paste(whole, (0, 0), ImageChops.darker(grown, bare))
 
 
 def draw(clip, u, box, paint, poses, ramp=(), **more):

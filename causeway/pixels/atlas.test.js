@@ -22,6 +22,11 @@ test('every cel lies on the sheet', () => {
   for (const { w, h, at } of records) for (const [x, y] of at) assert.ok(x >= 0 && y >= 0 && x + w <= wide && y + h <= tall);
 });
 
+test('the normals lie on a sheet just like it', () => {
+  const normals = read('normals.png');
+  assert.deepEqual([normals.readUInt32BE(16), normals.readUInt32BE(20)], [wide, tall]);
+});
+
 test('whatever the game writes can be lettered', () => {
   for (const char of '0123456789+.kMBe∞') assert.ok(atlas.fonts.small[char] && atlas.fonts.mid[char] && atlas.fonts.large[char], char);
   for (const char of '−!pearlssnatched') assert.ok(atlas.fonts.mid[char], char);

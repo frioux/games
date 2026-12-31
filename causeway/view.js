@@ -5,7 +5,8 @@
 // here are in those pixels and what is drawn should land on whole ones.
 import { WIDTH, LENGTH, SQUAD_Y, RAIL, VAULT_Y, AURA, WARDEN_Y, halfWidth, wardenX } from './engine.js';
 import { WEAPONS, FOES, BOSSES } from './content.js';
-import { PALETTE, TONES, PRIZES, cel, stamp, write, fitting, measure, peek, glowSprite, forgetSprites, shade, ranked } from './art.js';
+import { GLOWS, rgbOf, burning, carried, lightsIn, falling } from './glow.js';
+import { PALETTE, TONES, PRIZES, cel, lit, bearer, stamp, write, fitting, measure, peek, glowSprite, forgetSprites, shade, ranked } from './art.js';
 
 const TAU = Math.PI * 2;
 const MARGIN = 14; // how much scenery is painted beyond the screen's edges, for when it shakes
@@ -50,6 +51,7 @@ export function createView(canvas) {
   const LIGHTS = {
     gold: '255,208,110', teal: '110,240,215', violet: '190,110,255',
     white: '255,250,235', ember: '255,140,70', ice: '150,225,255',
+    ...Object.fromEntries(Object.entries(GLOWS).map(([id, { rgb }]) => [id, String(rgb)])), // and one for each weapon
   };
   const light = {};
   let probed = 0;
@@ -57,7 +59,6 @@ export function createView(canvas) {
     for (const [name, rgb] of Object.entries(LIGHTS)) light[name] = glowSprite(rgb);
   }
   paintLights();
-  const shotLight = { bow: 'gold', grape: 'ember', harpoon: 'white', rime: 'ice', keg: 'ember', storm: 'violet', pitch: 'ember' };
 
   let w = 360;
   let h = 640;
@@ -75,7 +76,9 @@ export function createView(canvas) {
   let shake = 0;
   let hurt = 0; // red at the edges after a bite
   let flash = 0; // white, for the big moments
-  let muzzle = 0;
+  let flares = {}; // how lately each weapon fired, 1 falling to 0
+  let flashes = []; // { id, x, y, reach, power, life, max }: light from what goes off, in causeway units
+  let lights = []; // all there is to see by this frame, from glow.js
   let pulse = 0; // the Watch glows when it grows
   let gateHit = 0;
   let sparks = []; // { x, y, vx, vy, life, max, color, size, glow, pull }
@@ -435,6 +438,27 @@ export function createView(canvas) {
     ctx.globalAlpha = 1;
   }
 
+  /** The weapons' light on a cel that has just been put down at (x, y), standing at (col, row) on the causeway. */
+  function shine(name, u, frame, x, y, col, row, much = 1) {
+    ctx.globalCompositeOperation = 'lighter';
+    for (const { id, power, lean } of falling(lights, col, row)) {
+      if (power * much < 0.04) continue;
+      ctx.globalAlpha = power * much;
+      stamp(ctx, lit(name, u, frame, lean, rgbOf(id)), x, y);
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  function lampposts() {
+    for (const x of [0, WIDTH]) {
+      for (const row of lampRows) {
+        const k = unit * depth(row);
+        shine('lamp', k, 0, sx(x, row) + (x ? 1 : -1) * k, sy(row) - 4 * k, x, row);
+      }
+    }
+  }
+
   function ambience(game, time) {
     const t = calm.matches ? 0 : time;
     ctx.globalCompositeOperation = 'lighter';
@@ -538,6 +562,23 @@ export function createView(canvas) {
       ctx.fillStyle = look.tones[j === 1 ? 1 : j < face ? 2 + Math.floor(((j - 2) / (face - 2)) * 9) : 11];
       ctx.fillRect(left + 1, a + j, right - left - 2, 1);
     }
+    // The weapons' light catches its front edge, and creeps up the face.
+    ctx.globalCompositeOperation = 'lighter';
+    for (const { id, power } of falling(lights, (x0 + x1) / 2, dim ? VAULT_Y : y)) {
+      if (power < 0.04) continue;
+      ctx.fillStyle = `rgb(${rgbOf(id)})`;
+      for (const [from, much] of [[0, 0.22], [0.55, 0.26], [1, 0.5]]) {
+        const j0 = Math.max(1, Math.round(face * from));
+        ctx.globalAlpha = power * much * (dim ? 0.6 : 1);
+        for (let j = j0; j < face + front; j++) {
+          const row = y - 3.6 + (7.2 * Math.min(j, face)) / face;
+          const left = Math.round(sx(x0, row));
+          ctx.fillRect(left + 1, a + j, Math.round(sx(x1, row)) - left - 2, 1);
+        }
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = dim ? 0.6 : 1;
     const my = a + Math.round(face / 2) + 1;
     const room = (x1 - x0) * k - 4;
     if (kind === 'relic') stamp(ctx, cel('star'), mid, my);
@@ -550,11 +591,13 @@ export function createView(canvas) {
     ctx.globalAlpha = 1;
   }
 
-  function seaChest(x, y, k, prize, time) {
+  function seaChest(col, row, prize, time) {
+    const [x, y, k] = [sx(col, row), sy(row), unit * depth(row)];
     ctx.globalCompositeOperation = 'lighter';
     glow(PLAQUE[prize].light, x, y - 4 * k, 15 * k, 12 * k, 0.6 + 0.2 * Math.sin(time * 3));
     ctx.globalCompositeOperation = 'source-over';
     stamp(ctx, cel('chest', k, PLAQUE[prize].frame), x, y);
+    shine('chest', k, PLAQUE[prize].frame, x, y, col, VAULT_Y); // the light at the gate shines through to it
   }
 
   function gate(game, time) {
@@ -562,17 +605,18 @@ export function createView(canvas) {
     if (!v) return;
     const x0 = v.side < 0 ? 0 : WIDTH - RAIL;
     const back = VAULT_Y - 4 - v.tiles.length * 9 - 2;
-    seaChest(sx(x0 + RAIL / 2, back), sy(back), unit * depth(back), v.prize, time);
+    seaChest(x0 + RAIL / 2, back, v.prize, time);
     for (let i = v.tiles.length - 1; i >= 0; i--) tile(v.side, VAULT_Y - 4 - i * 9, v.tiles[i].kind, v.tiles[i].value, true, time);
 
     // The door, more cracked the more it is worn.
     const k = unit * depth(VAULT_Y);
     const jolt = gateHit > 0 && !calm.matches ? Math.floor(Math.random() * 3) - 1 : 0;
     const worn = 1 - Math.max(0, v.hp / v.max);
-    const door = cel('gate', k, Math.min(6, Math.floor(worn * 7)));
+    const cracks = Math.min(6, Math.floor(worn * 7));
     const mx = Math.round(sx(x0 + RAIL / 2, VAULT_Y)) + jolt;
     const base = Math.round(sy(VAULT_Y));
-    stamp(ctx, door, mx, base);
+    stamp(ctx, cel('gate', k, cracks), mx, base);
+    shine('gate', k, cracks, mx, base, x0 + RAIL / 2, VAULT_Y);
     // The seal in the middle says how much it will still take.
     const my = base - Math.round(7.1 * k);
     const r = Math.round(5.7 * k);
@@ -619,6 +663,7 @@ export function createView(canvas) {
     }
     stamp(ctx, cel(kind, px, frame, f.rank ?? 0, f.hurt > 0), x, y - hop);
     ctx.globalAlpha = 1;
+    if (!(f.hurt > 0)) shine(kind, px, frame, x, y - hop, f.x, f.y, f.faded ? 0.22 : 1);
     if (f.burnT > 0) {
       ctx.globalCompositeOperation = 'lighter';
       glow('ember', x + Math.sin(t * 17 + f.phase) * px * 0.3, y - px * (1.4 + 0.5 * Math.abs(Math.sin(t * 13 + f.phase))), px * 1.1);
@@ -638,7 +683,7 @@ export function createView(canvas) {
       ctx.fillStyle = 'rgba(2,3,16,0.4)';
       oval(ctx, x, y, size, size * 0.36);
       const pace = t * 9 + i * 1.7;
-      stamp(ctx, cel('keeper', size, STEPS[Math.floor((pace / TAU) * 4) & 3]), x, y - Math.abs(Math.sin(pace)) * size * 0.14);
+      stamp(ctx, bearer(size, STEPS[Math.floor((pace / TAU) * 4) & 3], rgbOf(game.weapon)), x, y - Math.abs(Math.sin(pace)) * size * 0.14);
       ctx.globalCompositeOperation = 'lighter';
       glow('teal', x, y - size * 1.6, size * 3.2, size * 2.6, 0.5);
       ctx.globalCompositeOperation = 'source-over';
@@ -661,6 +706,7 @@ export function createView(canvas) {
       const turn = i * 2.39996;
       keepers.push([Math.cos(turn) * spread * reach * 0.92, Math.sin(turn) * spread * reach * 0.42, i]);
     }
+    const arms = carried(game); // every third keeper has the sidearm, if there is one
     keepers.sort((a, b) => a[1] - b[1]);
     for (const [dx, dy, i] of keepers) {
       const px = x + dx * k;
@@ -668,10 +714,14 @@ export function createView(canvas) {
       ctx.fillStyle = 'rgba(2,3,16,0.4)';
       oval(ctx, px, py, size, size * 0.36);
       const pace = t * 6 + i * 1.7;
-      stamp(ctx, cel('keeper', size, STEPS[Math.floor((pace / TAU) * 4) & 3]), px, py - Math.abs(Math.sin(pace)) * size * 0.12);
+      stamp(ctx, bearer(size, STEPS[Math.floor((pace / TAU) * 4) & 3], rgbOf(arms[i % 3 === 2 ? arms.length - 1 : 0][0])), px, py - Math.abs(Math.sin(pace)) * size * 0.12);
     }
     ctx.globalCompositeOperation = 'lighter';
-    glow('gold', x, y - size * 2, (reach + 5) * k * (1 + muzzle * 1.2 + pulse * 0.5), (reach * 0.5 + 6) * k * (1 + muzzle), 0.28 + muzzle * 1.4 + pulse * 0.5);
+    for (const [id, share] of arms) {
+      const flare = flares[id] ?? 0;
+      glow(id, x, y - size * 2, (reach + 5) * k * (1 + flare * 0.07), (reach * 0.5 + 6) * k * (1 + flare * 0.06), Math.min(0.6, 0.28 * share * burning(id, time, flare, calm.matches)));
+    }
+    if (pulse > 0) glow('gold', x, y - size * 2, (reach + 5) * k * (1 + pulse * 0.5), (reach * 0.5 + 6) * k, pulse * 0.5);
     ctx.globalCompositeOperation = 'source-over';
     if (guard > 0) {
       ctx.fillStyle = `rgba(160,225,255,${0.55 + 0.25 * Math.sin(t * 5)})`;
@@ -699,6 +749,12 @@ export function createView(canvas) {
     for (const shot of game.shots) (byWeapon[shot.w] ??= []).push(shot);
     for (const [id, list] of Object.entries(byWeapon)) {
       const weapon = WEAPONS[id];
+      // Each shot's light runs along the stones beneath it. The more there are, the less each adds.
+      const { reach, power } = GLOWS[id].shot;
+      for (const shot of list) {
+        const d = unit * depth(shot.y);
+        glow(id, sx(shot.x, shot.y), sy(shot.y), reach * 0.7 * d, reach * 0.35 * d, power * Math.min(0.35, 4 / list.length));
+      }
       if (weapon.splash) {
         ctx.globalCompositeOperation = 'source-over';
         for (const shot of list) {
@@ -707,7 +763,7 @@ export function createView(canvas) {
           const r = 1.7 * unit * depth(shot.y);
           stamp(ctx, cel('keg', r), x, y);
           ctx.globalCompositeOperation = 'lighter';
-          glow('ember', x, y - r, r * 2.6);
+          glow(id, x, y - r, r * 2.6);
           ctx.globalCompositeOperation = 'source-over';
         }
         ctx.globalCompositeOperation = 'lighter';
@@ -731,7 +787,7 @@ export function createView(canvas) {
       trace(1);
       for (const shot of list) {
         const d = unit * depth(shot.y);
-        glow(shotLight[id], sx(shot.x, shot.y), sy(shot.y) - 2.5 * d, (id === 'pitch' ? 3.6 : 2.2) * d, undefined, 0.8);
+        glow(id, sx(shot.x, shot.y), sy(shot.y) - 2.5 * d, (id === 'pitch' ? 3.6 : 2.2) * d, undefined, 0.8);
       }
     }
     ctx.globalCompositeOperation = 'source-over';
@@ -841,7 +897,9 @@ export function createView(canvas) {
       bolts = [];
       stains = [];
       orbs = [];
-      shake = hurt = flash = muzzle = pulse = gateHit = 0;
+      flares = {};
+      flashes = [];
+      shake = hurt = flash = pulse = gateHit = 0;
     },
     /** Which spot across the causeway a point on the screen stands for, at the Watch's row. */
     across: (clientX) => WIDTH / 2 + (clientX - canvas.getBoundingClientRect().left - cx * dot) / (unit * dot * depth(SQUAD_Y)),
@@ -851,8 +909,8 @@ export function createView(canvas) {
       const y = sy(event.y ?? 0);
       const k = unit * depth(event.y ?? 0);
       switch (event.t) {
-        case 'shoot': muzzle = 0.06; break;
-        case 'hit': burst(x, y - 3 * k, null, 1, 50, shotLight[event.w], 1.6); break;
+        case 'shoot': flares[event.w] = 1; break;
+        case 'hit': burst(x, y - 3 * k, null, 1, 50, event.w, 1.6); break;
         case 'kill': {
           const color = ranked(FOES[event.kind]?.color ?? BOSS_COLOR[event.kind], event.rank ?? 0);
           burst(x, y - event.r * k, shade(color, -0.2), event.boss ? 40 : 5, event.boss ? 300 : 110, null, event.boss ? 5 : 2.4 + event.r * 0.4);
@@ -892,9 +950,11 @@ export function createView(canvas) {
         case 'boom':
           if (rings.length < 14) rings.push({ x, y, r: event.r * k * 1.3, life: 0.35, max: 0.35, color: '#ffc37a', wide: 6 });
           burst(x, y - 2 * k, null, 6, 160, 'ember', 3);
+          if (flashes.length < 12) flashes.push({ id: 'blast', x: event.x, y: event.y, reach: event.r * 3, power: 0.9, life: 0.35, max: 0.35 });
           shake = Math.max(shake, 3);
           break;
         case 'zap':
+          if (flashes.length < 12) flashes.push({ id: 'storm', ...event.points[0], reach: 26, power: 0.7, life: 0.3, max: 0.3 });
           if (bolts.length < 10) {
             const points = [];
             event.points.forEach((p, i) => {
@@ -935,7 +995,10 @@ export function createView(canvas) {
         if (lost()) repaint();
       }
       budget = 28;
-      muzzle = Math.max(0, muzzle - dt);
+      for (const id in flares) flares[id] = Math.max(0, flares[id] - dt / 0.25);
+      for (const each of flashes) each.life -= dt;
+      flashes = flashes.filter((each) => each.life > 0);
+      lights = lightsIn(game, { time, flares, flashes: calm.matches ? [] : flashes, still: calm.matches });
       gateHit = Math.max(0, gateHit - dt);
       pulse = Math.max(0, pulse - dt * 3);
       hurt = Math.max(0, hurt - dt * 2.2);
@@ -947,14 +1010,18 @@ export function createView(canvas) {
       shake *= Math.exp(-dt * 9);
       ctx.drawImage(scene, -MARGIN, -MARGIN);
       ambience(game, time);
+      lampposts();
       decals(dt);
       gate(game, time);
       for (const each of game.tiles) tile(each.side, each.y, each.kind, each.value, false, time);
-      // The Watch's lantern light on the stones.
+      // The light of the Watch's weapons on the stones.
       ctx.globalCompositeOperation = 'lighter';
       const k = unit * depth(SQUAD_Y);
       const reach = halfWidth(game.squad.n);
-      if (game.squad.n > 0) glow('gold', sx(game.squad.x, SQUAD_Y), sy(SQUAD_Y), (reach + 30) * k, (reach * 0.5 + 16) * k, 0.5);
+      for (const [id, share] of game.squad.n > 0 ? carried(game) : []) {
+        const { reach: far, power } = GLOWS[id];
+        glow(id, sx(game.squad.x, SQUAD_Y), sy(SQUAD_Y), (reach + far * 0.42) * k, (reach * 0.5 + far * 0.24) * k, Math.min(0.8, 0.85 * power * share * burning(id, time, flares[id], calm.matches)));
+      }
       ctx.globalCompositeOperation = 'source-over';
       const order = game.foes.slice().sort((a, b) => a.y - b.y);
       for (const each of order) foe(each, time);

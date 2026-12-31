@@ -1,4 +1,5 @@
 // The art: pixel drawings read from pixels/atlas.png, which pixels/build.py paints with Wet Pixels.
+// pixels/normals.png says which way each of those pixels faces, and lit() lights them by it.
 //
 // Nothing is ever scaled. Each thing is drawn in the atlas at every size it can be wanted, and cel()
 // hands back the nearest: { image, sx, sy, w, h, x, y, u }, where (x, y) is the spot in it that lands on
@@ -8,12 +9,15 @@ const at = (file) => new URL(`pixels/${file}`, import.meta.url);
 
 const sheet = new Image();
 sheet.src = at('atlas.png');
+const turned = new Image();
+turned.src = at('normals.png');
 const [atlas] = await Promise.all([
   fetch(at('atlas.json')).then((got) => {
     if (!got.ok) throw new Error(`atlas.json: ${got.status}`);
     return got.json();
   }),
   sheet.decode(),
+  turned.decode(),
 ]);
 
 function sheetOf(w, h) {
@@ -24,11 +28,13 @@ function sheetOf(w, h) {
 }
 
 // The atlas's pixels, kept in plain memory for recolouring and for reading tones out of.
-const pixels = (() => {
-  const [, g] = sheetOf(sheet.naturalWidth, sheet.naturalHeight);
-  g.drawImage(sheet, 0, 0);
-  return g.getImageData(0, 0, sheet.naturalWidth, sheet.naturalHeight);
-})();
+const read = (image) => {
+  const [, g] = sheetOf(image.naturalWidth, image.naturalHeight);
+  g.drawImage(image, 0, 0);
+  return g.getImageData(0, 0, image.naturalWidth, image.naturalHeight);
+};
+const pixels = read(sheet);
+const normals = read(turned).data;
 
 export const PALETTE = atlas.palette;
 export const PRIZES = atlas.prizes;
@@ -79,6 +85,7 @@ export function ranked(hex, rank) {
 }
 
 const cache = new Map();
+const lightings = new Map();
 const letters = new Map();
 
 /**
@@ -88,6 +95,7 @@ const letters = new Map();
  */
 export function forgetSprites() {
   cache.clear();
+  lightings.clear();
   letters.clear();
 }
 
@@ -98,28 +106,18 @@ function nearest(name, u) {
   return best;
 }
 
-/** A frame of `name`, drawn at about u pixels to its unit, in the colours of a rank, or whited out when hurt. */
-export function cel(name, u = 1, frame = 0, rank = 0, white = false) {
-  const size = nearest(name, u);
-  const [sx, sy] = size.at[frame];
-  rank %= 5; // five fifths round the colour wheel
-  if (!white && (!rank || !atlas.ramps[name])) return { ...size, image: sheet, sx, sy };
-  const key = `${name}:${size.u}:${frame}:${white ? 'white' : rank}`;
+/** A cel with every pixel's colour changed: change([r, g, b]) gives the new one. Made once, and kept under key. */
+function recoloured(size, frame, key, change) {
   let image = cache.get(key);
   if (!image) {
     if (cache.size > 1500) cache.clear();
-    const swap = new Map();
-    if (!white) {
-      for (const tone of atlas.ramps[name]) swap.set(parseInt(tone.slice(1), 16), rgb(ranked(tone, rank)));
-    }
+    const [sx, sy] = size.at[frame];
     const made = new ImageData(size.w, size.h);
     for (let y = 0; y < size.h; y++) {
       for (let x = 0; x < size.w; x++) {
         const from = ((sy + y) * pixels.width + sx + x) * 4;
-        const to = (y * size.w + x) * 4;
-        const old = [pixels.data[from], pixels.data[from + 1], pixels.data[from + 2]];
-        const [r, g, b] = white ? old.map((c) => c + (255 - c) * 0.85) : swap.get((old[0] << 16) | (old[1] << 8) | old[2]) ?? old;
-        made.data.set([r, g, b, pixels.data[from + 3]], to);
+        const [r, g, b] = change([pixels.data[from], pixels.data[from + 1], pixels.data[from + 2]]);
+        made.data.set([r, g, b, pixels.data[from + 3]], (y * size.w + x) * 4);
       }
     }
     const [canvas, g] = sheetOf(size.w, size.h);
@@ -128,6 +126,74 @@ export function cel(name, u = 1, frame = 0, rank = 0, white = false) {
     cache.set(key, image);
   }
   return { ...size, image, sx: 0, sy: 0 };
+}
+const swapping = (pairs) => {
+  const swap = new Map(pairs.map(([tone, to]) => [parseInt(tone.slice(1), 16), to]));
+  return (old) => swap.get((old[0] << 16) | (old[1] << 8) | old[2]) ?? old;
+};
+
+/** A frame of `name`, drawn at about u pixels to its unit, in the colours of a rank, or whited out when hurt. */
+export function cel(name, u = 1, frame = 0, rank = 0, white = false) {
+  const size = nearest(name, u);
+  const [sx, sy] = size.at[frame];
+  rank %= 5; // five fifths round the colour wheel
+  if (white) return recoloured(size, frame, `${name}:${size.u}:${frame}:white`, (old) => old.map((c) => c + (255 - c) * 0.85));
+  if (!rank || !atlas.ramps[name]) return { ...size, image: sheet, sx, sy };
+  return recoloured(size, frame, `${name}:${size.u}:${frame}:${rank}`, swapping(atlas.ramps[name].map((tone) => [tone, rgb(ranked(tone, rank))])));
+}
+
+/** A keeper whose lantern burns in some colour, [r, g, b]. */
+export function bearer(u, frame, color) {
+  const size = nearest('keeper', u);
+  return recoloured(size, frame, `keeper:${size.u}:${frame}:${color}`, swapping([
+    ['#ffd76a', color], // the flame, its heart, and its light down the edge of the cloak
+    ['#fffbe0', color.map((c) => Math.round(c + (255 - c) * 0.8))],
+    ['#e0b060', color.map((c) => Math.round(c * 0.85))],
+  ]));
+}
+
+const LEANS = 5; // the sides a light can come from, left to right
+
+/**
+ * What a light of some colour adds to a cel, to be stamped over it with the 'lighter' blend. The light comes from
+ * low down and in front, and from the side that lean says, -1 to 1. It falls in three steps, like the rest of the shading.
+ */
+export function lit(name, u, frame, lean, color) {
+  const size = nearest(name, u);
+  const key = `${name}:${size.u}:${color}`;
+  let image = lightings.get(key);
+  if (!image) {
+    // Every frame of it, lit from every side, on one sheet: frames across and sides down.
+    if (lightings.size > 500) lightings.clear();
+    const made = new ImageData(size.w * size.at.length, size.h * LEANS);
+    for (let side = 0; side < LEANS; side++) {
+      const lx = ((side / (LEANS - 1)) * 2 - 1) * 0.8;
+      const ly = 0.5;
+      const lz = Math.sqrt(1 - lx * lx * 0.75 - ly * ly);
+      size.at.forEach(([left, top], i) => {
+        for (let y = 0; y < size.h; y++) {
+          for (let x = 0; x < size.w; x++) {
+            const from = ((top + y) * pixels.width + left + x) * 4;
+            if (!pixels.data[from + 3]) continue;
+            const nx = (normals[from] - 128) / 112;
+            const ny = (128 - normals[from + 1]) / 112;
+            const facing = nx * lx + ny * ly + Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny)) * lz;
+            const step = facing > 0.88 ? 1 : facing > 0.62 ? 0.5 : facing > 0.3 ? 0.18 : 0;
+            if (!step) continue;
+            // Pale things throw back more of it than dark ones.
+            const pale = (pixels.data[from] * 2 + pixels.data[from + 1] * 5 + pixels.data[from + 2]) / 2040;
+            made.data.set([...color, step * (0.25 + 0.75 * Math.sqrt(pale)) * 255], ((side * size.h + y) * made.width + i * size.w + x) * 4);
+          }
+        }
+      });
+    }
+    const [canvas, g] = sheetOf(made.width, made.height);
+    g.putImageData(made, 0, 0);
+    image = canvas;
+    lightings.set(key, image);
+  }
+  const side = Math.round(((Math.max(-1, Math.min(1, lean)) + 1) / 2) * (LEANS - 1));
+  return { ...size, image, sx: frame * size.w, sy: side * size.h };
 }
 
 /** Puts a cel down with its foot on a point, on whole pixels. */

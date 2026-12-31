@@ -1,4 +1,4 @@
-"""Paints Causeway's art and packs it into atlas.png and atlas.json, and makes the app's icons and the typeface.
+"""Paints Causeway's art and packs it into atlas.png and atlas.json, with normals.png to light it by, and makes the app's icons and the typeface.
 
 The drawing is done with Wet Pixels (https://github.com/DeadInternetStudios/wet-pixels, MIT), which is only
 needed here: the game itself just reads what this makes. To build again after changing anything here:
@@ -34,6 +34,9 @@ RADII = {
 }
 
 
+LIT = ("lamp", "chest", "gate")  # what the weapons shine on, besides everyone in the cast
+
+
 def ladder(low, high, step=1.1):
     """Whole numbers of pixels from low to high, going up by at least a tenth."""
     sizes = [max(2, int(low))]
@@ -50,28 +53,33 @@ class Atlas:
     def __init__(self):
         self.cels = []
 
-    def add(self, drawing, u=1, keep=False):
-        """Queue every frame, trimmed alike, and return the record that will say where they landed."""
+    def add(self, drawing, u=1, keep=False, lit=False):
+        """Queue every frame, trimmed alike, and return the record that will say where they landed.
+        What is lit has its normals packed as well."""
         frames = [drawing.flatten(i) for i in range(drawing.count)]
         boxes = [f.getbbox() for f in frames if f.getbbox()]
         box = (0, 0, *drawing.size) if keep else tuple(pick(b[i] for b in boxes) for i, pick in enumerate((min, min, max, max)))
         record = {"u": u, "w": box[2] - box[0], "h": box[3] - box[1], "x": drawing.pivot[0] - box[0], "y": drawing.pivot[1] - box[1], "at": [None] * len(frames)}
         for i, frame in enumerate(frames):
-            self.cels.append((frame.crop(box), record, i))
+            normals = drawing.flatten(i, "normal").crop(box) if lit else None
+            self.cels.append((frame.crop(box), record, i, normals))
         return record
 
     def pack(self):
         self.cels.sort(key=lambda cel: (-cel[0].height, -cel[0].width))
         x = y = tall = 0
-        for image, record, i in self.cels:
+        for image, record, i, _ in self.cels:
             if x + image.width > WIDE:
                 x, y, tall = 0, y + tall, 0
             record["at"][i] = [x, y]
             x, tall = x + image.width, max(tall, image.height)
         sheet = Image.new("RGBA", (WIDE, y + tall))
-        for image, record, i in self.cels:
+        normals = Image.new("RGB", sheet.size, (128, 128, 255))
+        for image, record, i, turned in self.cels:
             sheet.paste(image, tuple(record["at"][i]))
-        return sheet
+            if turned:
+                normals.paste(turned.convert("RGB"), tuple(record["at"][i]))
+        return sheet, normals
 
 
 def icon():
@@ -120,19 +128,20 @@ def save_icon(image):
 
 def main():
     atlas = Atlas()
-    sprites = {kind: [atlas.add(figure(kind, u), u) for u in ladder(1.2 * RADII[kind] * FAR, 1.2 * RADII[kind] * NEAR)] for kind in CAST}
+    sprites = {kind: [atlas.add(figure(kind, u), u, lit=True) for u in ladder(1.2 * RADII[kind] * FAR, 1.2 * RADII[kind] * NEAR)] for kind in CAST}
     sizes = {
         "lamp": fine(0.7, 3.7, 0.2), "chest": fine(0.8, 2.6, 0.2), "gate": fine(1.0, 2.7, 0.1), "keep": range(72, 154, 6),
         "rock": ladder(3, 30, 1.25), "stack": ladder(8, 50, 1.25), "moon": range(8, 23, 2), "keg": ladder(2, 7),
     }
     for name, steps in sizes.items():
-        sprites[name] = [atlas.add(prop(name, u), u) for u in steps]
+        sprites[name] = [atlas.add(prop(name, u), u, lit=name in LIT) for u in steps]
     sprites["slab"] = [atlas.add(slabs(), keep=True)]
     for name, one in {**tokens(), **textures(), **icons(), **menus()}.items():
         sprites[name] = [atlas.add(one, keep=True)]
     letters = {size: {char: atlas.add(one, keep=True) for char, one in table.items()} for size, table in fonts().items()}
-    sheet = atlas.pack()
+    sheet, normals = atlas.pack()
     sheet.save(HERE / "atlas.png", optimize=True)
+    normals.save(HERE / "normals.png", optimize=True)
     data = {"ramps": RAMPS, "palette": PALETTE, "prizes": PRIZES, "sprites": sprites, "fonts": letters}
     (HERE / "atlas.json").write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8")
     save_icon(icon())
