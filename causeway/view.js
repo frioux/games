@@ -47,7 +47,7 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((n) => 
 const bayer = (x, y) => BAYER[(y & 3) * 4 + (x & 3)];
 
 export function createView(canvas) {
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { alpha: false }); // the scenery covers all of it, so there is nothing to blend
   const LIGHTS = {
     gold: '255,208,110', teal: '110,240,215', violet: '190,110,255',
     white: '255,250,235', ember: '255,140,70', ice: '150,225,255',

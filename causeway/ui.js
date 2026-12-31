@@ -5,6 +5,7 @@ import { createAudio } from './audio.js';
 import { aim, pick } from './pilot.js';
 import { WEAPONS, WEAPON_IDS, FOES, BOSSES, META, WORKS, metaCost, workCost, emberNeed, flameOf, wardenShare } from './content.js';
 import { picture, roomy, FRAMES } from './art.js';
+import { CALM, FULL, createPacer } from '../frames.js';
 import * as store from './storage.js';
 
 const PICK_DELAY = 450; // milliseconds before a card just dealt can be taken, so that a tap meant for something else takes none
@@ -26,6 +27,8 @@ let held = 0; // -1, 0 or 1 from the keyboard
 let owed = 0;
 let clock = 0;
 let last = performance.now();
+let drawnFor = null; // the mode of the last picture, or null if it has to be drawn again
+const due = createPacer();
 let dealt = null; // the cards the page shows, and since when
 let dealtAt = 0;
 let kept = 0; // when the run was last kept, by the page's clock
@@ -301,6 +304,7 @@ function tick() {
 
 function frame(now) {
   requestAnimationFrame(frame);
+  if (!due(now, !drawnFor || mode === 'playing' ? FULL : CALM)) return;
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   const running = mode === 'playing' || (demo && mode !== 'paused');
@@ -318,7 +322,8 @@ function frame(now) {
     }
     view.draw(game, clock, dt2);
     if (now - kept > KEEP_EVERY) keep();
-  } else view.draw(game, clock, 0);
+  } else if (drawnFor !== mode) view.draw(game, clock, 0); // and then nothing moves
+  drawnFor = mode;
   if (!demo) hud();
 }
 
@@ -624,13 +629,18 @@ window.addEventListener('blur', () => {
   held = 0;
 });
 
+function repaint() {
+  view.repaint();
+  drawnFor = null;
+}
+
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     pause();
     keep();
     store.leave();
   } else {
-    view.repaint();
+    repaint();
     welcome();
   }
 });
@@ -639,9 +649,9 @@ window.addEventListener('pagehide', () => {
   store.leave();
 });
 window.addEventListener('pageshow', (event) => {
-  if (event.persisted) view.repaint();
+  if (event.persisted) repaint();
 });
-canvas.addEventListener('contextrestored', () => view.repaint());
+canvas.addEventListener('contextrestored', repaint);
 
 function paintMute() {
   const muted = store.isMuted();
@@ -660,6 +670,7 @@ sizePixels();
 new ResizeObserver(() => {
   sizePixels();
   view.resize();
+  drawnFor = null; // that blanked it
 }).observe(canvas);
 view.resize();
 paintMute();

@@ -3,6 +3,7 @@ import { drawHeroScene, drawIcon } from './art.js';
 import { createAudio } from './audio.js';
 import { BARGAINS, BOSSES, CHARMS, CREATURES, FAMILIES, FEATS, FLOW, HEADWINDS, ISLANDS_PER_SKY, ISLES, RARITIES, SKIES, TRIALS, UNLOCKS, WEAPONS } from './content.js';
 import { choose, createRun, payout, step, swapHands, TICK } from './engine.js';
+import { CALM, FULL, createPacer } from '../frames.js';
 import * as store from './storage.js';
 import { createView } from './view.js';
 
@@ -28,6 +29,7 @@ const view = createView(canvas);
 let game = null;
 let frameId = 0;
 let lastTime = 0;
+const due = createPacer();
 
 // ---------------------------------------------------------------- small builders
 
@@ -135,6 +137,7 @@ $('#mute').addEventListener('click', () => {
 // The animated vignette on the home screen.
 const scene = $('#hero-scene');
 let sceneFrame = 0;
+const sceneDue = createPacer();
 
 function drawScene(now) {
   if (!$('#home').classList.contains('active')) {
@@ -142,6 +145,7 @@ function drawScene(now) {
     return;
   }
   sceneFrame = requestAnimationFrame(drawScene);
+  if (!sceneDue(now, CALM)) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   const width = Math.round(scene.clientWidth * dpr);
   const height = Math.round(scene.clientHeight * dpr);
@@ -413,6 +417,7 @@ const simulating = () => game && !game.paused && !game.over && (game.state.statu
 
 function frame(now) {
   frameId = requestAnimationFrame(frame);
+  if (!due(now, simulating() || game.overWait > 0 ? FULL : CALM)) return;
   const real = Math.max(0, Math.min(0.1, (now - lastTime) / 1000));
   lastTime = now;
   if (game.paused) return;

@@ -1,8 +1,10 @@
 // The little vignette on the home screen: whoever goes down next, by lantern light.
 import { $, art } from './dom.js';
+import { CALM, createPacer } from '../frames.js';
 
 const scene = $('#hero-scene');
 let sceneFrame = 0;
+const due = createPacer();
 let hero = 'hero';
 
 function drawHomeScene(now) {
@@ -11,6 +13,7 @@ function drawHomeScene(now) {
     return;
   }
   sceneFrame = requestAnimationFrame(drawHomeScene);
+  if (!due(now, CALM)) return;
   const { width: w, height: h } = scene.getBoundingClientRect();
   if (!w || !h) return;
   const dpr = window.devicePixelRatio || 1;

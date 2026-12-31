@@ -61,6 +61,7 @@ export function createFx() {
       parts = parts.filter((p) => p.age < p.life);
       shake = Math.max(0, shake - dt * 40 - shake * dt * 6);
     },
+    busy: () => parts.length > 0 || shake > 0,
     /** Camera offset in CSS px. */
     offset: () => (shake ? { x: (Math.random() - 0.5) * shake * 2, y: (Math.random() - 0.5) * shake * 2 } : { x: 0, y: 0 }),
     draw(c, size) {

@@ -9,6 +9,7 @@ import { drawCreature, CREATURE_COLOR } from './creatures.js';
 import { TIRES } from './arms.js';
 import { calm, createFx } from './fx.js';
 import { BOSSES, CREATURES, FAMILIES, ISLES, RARITIES, REWARDS } from './content.js';
+import { sharpness } from '../frames.js';
 
 const TAU = Math.PI * 2;
 const FONT = "ui-rounded, 'SF Pro Rounded', 'Nunito', system-ui, sans-serif";
@@ -569,7 +570,7 @@ function makeArt(px) {
 // ---------------------------------------------------------------- the view
 
 export function createView(canvas) {
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { alpha: false }); // the sky covers all of it, so there is nothing to blend
   const fx = createFx();
 
   let width = 0;
@@ -586,7 +587,9 @@ export function createView(canvas) {
   let islandT = 0;
   let skyImage = null;
   let vignette = null;
+  let near = null; // the island about the screen, at the screen's own size: { img, x, y }, its corner in device px
   let clouds = null;
+  let scaled = null; // the clouds at the two sizes they are drawn, for each layer
   let sprites = null;
   let moteImg = null;
   let heartImg = null;
@@ -634,7 +637,7 @@ export function createView(canvas) {
     const rect = canvas.getBoundingClientRect();
     width = rect.width || canvas.clientWidth || 390;
     height = rect.height || canvas.clientHeight || 700;
-    dpr = Math.min(2, window.devicePixelRatio || 1);
+    dpr = sharpness(width, height);
     // The HUD sits inside the safe area (notch, home bar), so the edge arrows must clear it too.
     const probe = document.createElement('div');
     probe.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)';
@@ -651,6 +654,8 @@ export function createView(canvas) {
     viewH = height / unit;
     icons.clear();
     skyImage = null;
+    scaled = null;
+    near = null;
     vignette = null;
     const px = Math.round(S);
     sprites = {};
@@ -705,6 +710,7 @@ export function createView(canvas) {
     island = sheet((map.w + PAD.side * 2) * islandT, (map.h + PAD.top + PAD.bottom) * islandT);
     paintIsland(island, map, skyIndex, islandT);
     dirty = null;
+    near = null;
   }
 
   function soil(tiles) {
@@ -721,7 +727,9 @@ export function createView(canvas) {
   function patch() {
     if (!dirty || clock - patched < 0.1) return;
     patched = clock;
-    paintIsland(island, map, skyIndex, islandT, { x0: dirty.x0 - 1, y0: dirty.y0 - 1, x1: dirty.x1 + 1, y1: dirty.y1 + 4 });
+    const area = { x0: dirty.x0 - 1, y0: dirty.y0 - 1, x1: dirty.x1 + 1, y1: dirty.y1 + 4 };
+    paintIsland(island, map, skyIndex, islandT, area);
+    if (near) enlarge(area);
     dirty = null;
   }
 
@@ -741,6 +749,7 @@ export function createView(canvas) {
     if (sky !== skyIndex || !clouds) {
       skyIndex = sky;
       skyImage = null;
+      scaled = null;
       clouds = [0, 1, 2, 3].map((i) => cloudSprite(SKY[sky].cloud, i + sky * 7));
     }
     if (state.map === map) return;
@@ -1206,10 +1215,16 @@ export function createView(canvas) {
       }
     }
     // Two layers of cloud drifting far below the islands; the nearer one moves faster with the camera.
+    scaled ??= [3.6, 6.5].map((wide) => clouds.map((cloud) => {
+      const img = sheet(S * wide, (S * wide) / 2);
+      img.getContext('2d').drawImage(cloud, 0, 0, img.width, img.height);
+      return img;
+    }));
+    // Whole pixels are quicker to copy; where they are big enough to see, the clouds would creep along in steps.
+    const snap = dpr >= 1.5 ? Math.round : (v) => v;
     for (let layer = 0; layer < 2; layer++) {
       const par = layer ? 0.45 : 0.18;
-      const w = S * (layer ? 6.5 : 3.6);
-      const h = w / 2;
+      const { width: w, height: h } = scaled[layer][0];
       const count = layer ? 7 : 10;
       const spanX = canvas.width + w;
       const spanY = canvas.height + h * 2;
@@ -1219,21 +1234,57 @@ export function createView(canvas) {
         const by = ((i + noise(i, layer, 52) * 0.7) / count) * spanY - cam.y * S * par;
         const x = ((bx % spanX) + spanX) % spanX - w;
         const y = ((by % spanY) + spanY) % spanY - h;
-        c.drawImage(clouds[(i + layer) % clouds.length], x, y, w, h);
+        c.drawImage(scaled[layer][(i + layer) % clouds.length], snap(x), snap(y));
       }
     }
     c.globalAlpha = 1;
   }
 
-  function drawIsland(c) {
+  // Copies the part of the painted island inside a box of tiles.
+  function copyIsland(c, box) {
     const T = islandT;
-    // Copy only the part of the cached island that is on screen.
-    const x0 = Math.max(0, Math.floor((left + PAD.side) * T));
-    const y0 = Math.max(0, Math.floor((top + PAD.top) * T));
-    const x1 = Math.min(island.width, Math.ceil((left + viewW + PAD.side) * T) + 1);
-    const y1 = Math.min(island.height, Math.ceil((top + viewH + PAD.top) * T) + 1);
+    const x0 = Math.max(0, Math.floor((box.x0 + PAD.side) * T));
+    const y0 = Math.max(0, Math.floor((box.y0 + PAD.top) * T));
+    const x1 = Math.min(island.width, Math.ceil((box.x1 + PAD.side) * T) + 1);
+    const y1 = Math.min(island.height, Math.ceil((box.y1 + PAD.top) * T) + 1);
     if (x1 <= x0 || y1 <= y0) return;
     c.drawImage(island, x0, y0, x1 - x0, y1 - y0, x0 / T - PAD.side, y0 / T - PAD.top, (x1 - x0) / T, (y1 - y0) / T);
+  }
+
+  // Fills `near` from the painted island, or only an area of it, in tiles.
+  function enlarge(area) {
+    const { img, x, y } = near;
+    const c = img.getContext('2d');
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    if (area) {
+      const ax = Math.floor(area.x0 * S - x) - 2;
+      const ay = Math.floor(area.y0 * S - y) - 2;
+      c.beginPath();
+      c.rect(ax, ay, Math.ceil(area.x1 * S - x) + 2 - ax, Math.ceil(area.y1 * S - y) + 2 - ay);
+      c.clip();
+    }
+    c.clearRect(0, 0, img.width, img.height);
+    c.setTransform(S, 0, 0, S, -x, -y);
+    copyIsland(c, { x0: x / S, y0: y / S, x1: (x + img.width) / S, y1: (y + img.height) / S });
+    c.restore();
+  }
+
+  function drawIsland(c) {
+    if (islandT === S) return copyIsland(c, { x0: left, y0: top, x1: left + viewW, y1: top + viewH });
+    // On a dense screen the island is painted smaller than it shows. Stretching it over the whole screen is slow, so
+    // that is done for a little more than the screen at a time, and slid about until the camera leaves it.
+    const spare = Math.ceil(S * 1.5);
+    const w = canvas.width + spare * 2;
+    const h = canvas.height + spare * 2;
+    if (!near || Math.abs(near.x + offX + spare) > spare || Math.abs(near.y + offY + spare) > spare) {
+      near = { img: near?.img ?? sheet(w, h), x: -offX - spare, y: -offY - spare };
+      enlarge();
+    }
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(near.img, near.x + offX, near.y + offY);
+    c.restore();
   }
 
   // ---------------------------------------------------------------- ground furniture

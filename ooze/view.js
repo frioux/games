@@ -4,6 +4,8 @@ import {
 } from './engine.js';
 import { SLIMES, drawGlob, drawKind, drawSlime, kindArt, pose } from './art.js';
 import { INK, TAU, clamp, drawGround, hash, nib } from './paint.js';
+import { createGround } from './ground.js';
+import { sharpness } from '../frames.js';
 import { THEMES } from './worlds/art.js';
 
 const GLOB_LIFE = 20; // seconds before the engine lets a glob soak away
@@ -275,7 +277,8 @@ export function drawThing(c, t, { s, time, phase = 0, edible = false, danger = f
 // ---------------------------------------------------------------- the view
 
 export function createView(canvas) {
-  const c = canvas.getContext('2d');
+  const c = canvas.getContext('2d', { alpha: false }); // it covers the page, so there is nothing to blend it with
+  const ground = createGround(c);
   let width = 1;
   let height = 1;
   let ratio = 1;
@@ -311,9 +314,10 @@ export function createView(canvas) {
   function resize() {
     width = canvas.clientWidth || 1;
     height = canvas.clientHeight || 1;
-    ratio = Math.min(2, window.devicePixelRatio || 1);
+    ratio = sharpness(width, height);
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
+    ground.forget();
   }
 
   const onScreen = (x, y, margin = 0) =>
@@ -880,8 +884,10 @@ export function createView(canvas) {
       fading.left -= dt / 1.6;
       if (fading.left <= 0) fading = null;
     }
-    if (fading) drawGround(c, fading.theme.ground, box, scale);
-    drawGround(c, theme.ground, box, scale, fading ? 1 - fading.left : 1);
+    if (fading) {
+      drawGround(c, fading.theme.ground, box, scale);
+      drawGround(c, theme.ground, box, scale, 1 - fading.left);
+    } else ground.draw(theme.ground, box, scale, ratio >= 1.5);
     slimeTrail(p, time, dt);
 
     visible.length = 0;

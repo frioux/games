@@ -39,7 +39,9 @@ const audio = createAudio(store.isMuted);
 const overlay = $('#overlay');
 let game = null;
 
-const view = createView({ canvas: $('#board'), art, onSwipe: swipe, onTap: tap, onPress: press });
+const view = createView({
+  canvas: $('#board'), art, onSwipe: swipe, onTap: tap, onPress: press, covered: () => !overlay.hidden,
+});
 listenDen(audio);
 paintPictures(document);
 

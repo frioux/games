@@ -15,6 +15,7 @@ import { RIVALS } from './kinds.js';
 import { TIERS, daily, longOoze } from './runs.js';
 import { LEVELS, WORLDS, worldById, worldOf } from './worlds/index.js';
 import { THEMES } from './worlds/art.js';
+import { CALM, FULL, createPacer } from '../frames.js';
 import * as store from './storage.js';
 
 const TAP_GUARD = 350; // milliseconds after a screen appears before its buttons listen
@@ -1105,10 +1106,14 @@ function dread(dt) {
   heart = 0.75;
 }
 
-let drawnFor = null;
+const SETTLED = 4000; // milliseconds into the result by which the confetti has come down
+const STILL = ['contents', 'guide', 'mutations', 'paused']; // where nothing on the canvas moves, or it is covered
+let drawnFor = null; // the mode of the last picture, or null if it has to be drawn again
+const due = createPacer();
 
 function frame(now) {
   requestAnimationFrame(frame);
+  if (!due(now, !drawnFor || mode === 'playing' || (mode === 'over' && now - shownAt < SETTLED) ? FULL : CALM)) return;
   const real = mode === 'paused' ? 0 : Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   // Time stands still for a big bite, crawls for a big moment, and comes back gently after a pause.
@@ -1137,8 +1142,7 @@ function frame(now) {
     }
     announce(real);
   }
-  // Nothing on the screen moves behind the pages of the contents.
-  if (!['contents', 'guide', 'mutations'].includes(mode) || drawnFor !== mode) view.draw(game, dt, clock);
+  if (!STILL.includes(mode) || drawnFor !== mode) view.draw(game, dt, clock);
   drawnFor = mode;
 }
 
@@ -1277,7 +1281,7 @@ window.addEventListener('blur', () => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) return;
+  if (!document.hidden) return resize(); // a browser may have emptied the canvases meanwhile
   if (mode === 'playing' && ending === null) pause();
   bank(); // the tab may never come back
 });
@@ -1288,8 +1292,13 @@ function paintMute() {
   $('mute').setAttribute('aria-label', muted ? 'Turn sound on' : 'Turn sound off');
 }
 
-new ResizeObserver(() => {
+function resize() {
   view.resize();
+  drawnFor = null; // that blanked it
+}
+
+new ResizeObserver(() => {
+  resize();
   measureTray();
 }).observe(canvas);
 view.resize();
