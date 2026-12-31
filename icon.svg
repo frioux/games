@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#43287f"/><stop offset="1" stop-color="#140f33"/></linearGradient>
+    <linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9bb0"/><stop offset="1" stop-color="#ff3d66"/></linearGradient>
+    <linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3a8"/><stop offset="1" stop-color="#ffc921"/></linearGradient>
+    <linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a8f5dc"/><stop offset="1" stop-color="#1fb893"/></linearGradient>
+    <linearGradient id="p" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9a74ff"/><stop offset="1" stop-color="#5a35e0"/></linearGradient>
+  </defs>
+  <rect width="180" height="180" fill="url(#bg)"/>
+  <!-- what is in the pocket -->
+  <circle cx="60" cy="74" r="19" fill="url(#a)"/>
+  <rect x="104" y="56" width="32" height="40" rx="8" transform="rotate(14 120 76)" fill="url(#c)"/>
+  <polygon points="90,28 98,45 116,47 103,60 106,78 90,69 74,78 77,60 64,47 82,45" fill="url(#b)" stroke="url(#b)" stroke-width="7" stroke-linejoin="round"/>
+  <ellipse cx="53" cy="66" rx="7" ry="4" transform="rotate(-30 53 66)" fill="#fff" opacity=".5"/>
+  <!-- the pocket -->
+  <path d="M38 80H142V122Q142 134 131 139L95 152Q90 154 85 152L49 139Q38 134 38 122Z" fill="url(#p)"/>
+  <path d="M38 80H142V97H38Z" fill="#b79cff"/>
+  <path d="M47 105V121Q47 128 54 131L87 143Q90 144 93 143L126 131Q133 128 133 121V105" fill="none" stroke="#e4d9ff" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="8 7"/>
+</svg>
