@@ -135,6 +135,33 @@ export function stamp(g, made, x, y) {
   g.drawImage(made.image, made.sx, made.sy, made.w, made.h, Math.round(x) - made.x, Math.round(y) - made.y, made.w, made.h);
 }
 
+const pictures = new Map();
+
+/**
+ * A thing from the atlas as a picture the page itself can use: { url, w, h }, with its frames side by side.
+ * It is a picture and not a canvas, so a browser short of memory cannot empty it.
+ */
+export function picture(name, u = 1) {
+  const size = nearest(name, u);
+  const key = `${name}:${size.u}`;
+  if (!pictures.has(key)) {
+    const [canvas, g] = sheetOf(size.w * size.at.length, size.h);
+    size.at.forEach(([x, y], i) => g.drawImage(sheet, x, y, size.w, size.h, i * size.w, 0, size.w, size.h));
+    pictures.set(key, { url: `url(${canvas.toDataURL()})`, w: size.w, h: size.h });
+  }
+  return pictures.get(key);
+}
+
+/** The largest size a thing is drawn at that fits in a square this wide. */
+export function roomy(name, side) {
+  const fits = atlas.sprites[name].filter(({ w, h }) => w <= side && h <= side);
+  return (fits.at(-1) ?? atlas.sprites[name][0]).u;
+}
+
+/** Everything in the atlas, by name, and the frames of buttons and panels among it. */
+export const NAMES = Object.keys(atlas.sprites);
+export const FRAMES = NAMES.filter((name) => name.startsWith('frame-'));
+
 /** How wide some lettering is. Sizes are small, mid and large; what a size lacks is set in mid. */
 export function measure(text, size) {
   let wide = -1;

@@ -76,24 +76,24 @@ export const BOSSES = [
 
 /**
  * Cards offered after every stage. max is how many times one can be taken (none: without limit).
- * The engine reads the counts; the words are all that lives here.
+ * The engine reads the counts; the words are all that lives here, and the pictures are in pixels/icons.py.
  */
 export const CARDS = {
-  keen: { name: 'Keen edges', text: '+25% damage', icon: '🗡️' },
-  swift: { name: 'Quick hands', text: '+12% rate of fire', icon: '💨' },
-  recruits: { name: 'Fresh recruits', text: 'Eight lanterns’ worth of keepers, now', icon: '🏮' },
-  pierce: { name: 'Barbed heads', text: 'Shots pass through one more foe', icon: '➶', max: 4 },
-  sapper: { name: 'Crowbars', text: '+60% damage to sea chests', icon: '🧰' },
-  bounty: { name: 'Bright lanterns', text: 'Lanterns are worth 25% more', icon: '✨' },
-  guard: { name: 'Shield wall', text: 'Shrug off 6 more bites every stage', icon: '🛡️' },
-  crit: { name: 'Sharp eyes', text: '+8% chance of a triple hit', icon: '🎯', max: 6 },
-  blast: { name: 'Blast caps', text: 'Hits splash a quarter of their damage, wider each time', icon: '💥', max: 4 },
-  chill: { name: 'Cold iron', text: 'Hits slow foes by 15% more', icon: '❄️', max: 3 },
-  magnet: { name: 'Long poles', text: 'Reach lanterns from farther off', icon: '🧲', max: 3 },
-  fleet: { name: 'Light boots', text: 'The Watch moves 20% faster', icon: '🥾', max: 3 },
-  plunder: { name: 'Deep pockets', text: '+30% pearls', icon: '🦪' },
-  reap: { name: 'Trophies', text: 'A lantern’s worth of keepers every 40 kills, faster each time', icon: '🏆', max: 4 },
-  sidearm: { name: 'Sidearm', text: '', icon: '⚔️' }, // text is written when the card is dealt
+  keen: { name: 'Keen edges', text: '+25% damage' },
+  swift: { name: 'Quick hands', text: '+12% rate of fire' },
+  recruits: { name: 'Fresh recruits', text: 'Eight lanterns’ worth of keepers, now' },
+  pierce: { name: 'Barbed heads', text: 'Shots pass through one more foe', max: 4 },
+  sapper: { name: 'Crowbars', text: '+60% damage to sea chests' },
+  bounty: { name: 'Bright lanterns', text: 'Lanterns are worth 25% more' },
+  guard: { name: 'Shield wall', text: 'Shrug off 6 more bites every stage' },
+  crit: { name: 'Sharp eyes', text: '+8% chance of a triple hit', max: 6 },
+  blast: { name: 'Blast caps', text: 'Hits splash a quarter of their damage, wider each time', max: 4 },
+  chill: { name: 'Cold iron', text: 'Hits slow foes by 15% more', max: 3 },
+  magnet: { name: 'Long poles', text: 'Reach lanterns from farther off', max: 3 },
+  fleet: { name: 'Light boots', text: 'The Watch moves 20% faster', max: 3 },
+  plunder: { name: 'Deep pockets', text: '+30% pearls' },
+  reap: { name: 'Trophies', text: 'A lantern’s worth of keepers every 40 kills, faster each time', max: 4 },
+  sidearm: { name: 'Sidearm', text: '' }, // text is written when the card is dealt
 };
 
 /**
