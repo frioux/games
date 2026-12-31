@@ -2,9 +2,11 @@
 import { createGame, step, TICK, WATER_Y } from './engine.js';
 import { createView } from './view.js';
 import { createAudio } from './audio.js';
+import { CALM, FULL, createPacer } from '../frames.js';
 import { best, isMuted, recordScore, toggleMuted } from './storage.js';
 
 const RETRY_DELAY = 400; // milliseconds, so that a frantic last tap does not restart at once
+const SETTLED = 2000; // milliseconds after a fall by which the sparks have gone out
 const HOVER_Y = WATER_Y * 0.46;
 
 const $ = (id) => document.getElementById(id);
@@ -21,6 +23,8 @@ let clock = 0; // animation time; stands still while paused
 let scrolled = 0; // parallax left over from earlier runs
 let diedAt = 0;
 let last = performance.now();
+let drawnFor = null; // the mode of the last picture
+const due = createPacer();
 
 function show(next) {
   mode = next;
@@ -71,6 +75,13 @@ function tick() {
 
 function frame(now) {
   requestAnimationFrame(frame);
+  // Nothing moves while paused, so one picture will do.
+  if (mode === 'paused' && drawnFor === mode) {
+    last = now;
+    return;
+  }
+  const lively = !drawnFor || mode === 'playing' || (mode === 'over' && now - diedAt < SETTLED);
+  if (!due(now, lively ? FULL : CALM)) return;
   const dt = mode === 'paused' ? 0 : Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   clock += dt;
@@ -100,6 +111,7 @@ function frame(now) {
     };
   }
   view.draw({ ...scene, game, time: clock }, dt);
+  drawnFor = mode;
 }
 
 canvas.addEventListener('pointerdown', (event) => {
@@ -121,6 +133,7 @@ document.addEventListener('visibilitychange', () => {
     wantsFlap = false;
     show('paused');
   }
+  if (!document.hidden) resize(); // a browser may have emptied the canvases meanwhile
 });
 
 function paintMute() {
@@ -135,7 +148,12 @@ $('mute').addEventListener('click', (event) => {
   if (event.detail) event.currentTarget.blur();
 });
 
-new ResizeObserver(() => view.resize()).observe(canvas);
+function resize() {
+  view.resize();
+  drawnFor = null; // that blanked it
+}
+
+new ResizeObserver(resize).observe(canvas);
 view.resize();
 paintMute();
 $('title-best').textContent = best();

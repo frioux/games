@@ -5,6 +5,7 @@
 // Everything moves by the view's own clock, which big moments may stop or slow.
 import { FOES, GATES } from './content.js';
 import { createFx, reducedMotion } from './fx.js';
+import { CALM, FULL, createPacer } from '../frames.js';
 
 const EDGE = 28;
 const VOID = '#05040c';
@@ -57,10 +58,12 @@ function delayOf(event) {
   }
 }
 
-export function createView({ canvas, art, onSwipe, onTap, onPress }) {
+// covered() says whether a sheet lies over the board.
+export function createView({ canvas, art, covered = () => false, onSwipe, onTap, onPress }) {
   const ctx = canvas.getContext('2d');
   const lightCanvas = document.createElement('canvas');
   const fx = createFx();
+  const due = createPacer();
 
   let state = null;
   let board = null; // the view's picture of the state
@@ -80,12 +83,15 @@ export function createView({ canvas, art, onSwipe, onTap, onPress }) {
   let top = 0;
   let frame = 0;
   let last = 0;
+  let stirred = 0; // when something last happened on the board, or it had to be drawn again
   let clock = 0; // ms
   let hold = 0; // real ms for which the clock stands still
   let slow = 0; // real ms for which it crawls
   let hurried = false;
   let nudged = null;
   let hurtAt = -1e9;
+  let lightImage = null; // what lightCanvas is filled from
+  let floor = null; // the dark the board stands on, and its shadow, painted once: blurring is slow
   const signs = new Map();
 
   // ---------------------------------------------------------------- model
@@ -137,6 +143,8 @@ export function createView({ canvas, art, onSwipe, onTap, onPress }) {
     darkness = new Float32Array(state.w * state.h).fill(1);
     lightCanvas.width = state.w + 2;
     lightCanvas.height = state.h + 2;
+    lightImage = lightCanvas.getContext('2d').createImageData(lightCanvas.width, lightCanvas.height);
+    for (let i = 0; i < lightImage.data.length; i += 4) lightImage.data.set([7, 5, 22], i);
     measure();
   }
 
@@ -147,11 +155,30 @@ export function createView({ canvas, art, onSwipe, onTap, onPress }) {
     const dpr = window.devicePixelRatio || 1;
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
+    stirred = performance.now(); // that blanked it
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (!state) return;
     size = Math.max(16, Math.floor(Math.min(64, width / (state.w - CROP * 2), height / (state.h - CROP * 2))));
     left = Math.round((width - state.w * size) / 2);
     top = Math.round((height - state.h * size) / 2);
+    paintFloor(dpr);
+  }
+
+  const BLUR = 28;
+  const DROP = 10;
+  const RIM = BLUR + DROP; // how far past the board its shadow may show
+  function paintFloor(dpr) {
+    floor = document.createElement('canvas');
+    floor.width = Math.round((state.w * size + RIM * 2) * dpr);
+    floor.height = Math.round((state.h * size + RIM * 2) * dpr);
+    const c = floor.getContext('2d');
+    c.scale(dpr, dpr);
+    // Shadows take no notice of the scale.
+    c.shadowColor = 'rgba(0,0,0,0.7)';
+    c.shadowBlur = BLUR;
+    c.shadowOffsetY = DROP;
+    c.fillStyle = VOID;
+    c.fillRect(RIM, RIM, state.w * size, state.h * size);
   }
 
   // ---------------------------------------------------------------- moments
@@ -575,7 +602,6 @@ export function createView({ canvas, art, onSwipe, onTap, onPress }) {
     const hero = ents.get(0);
     const k = 1 - Math.exp(-dt * 14);
     const c = lightCanvas.getContext('2d');
-    const image = c.createImageData(lightCanvas.width, lightCanvas.height);
     for (let i = 0; i < s.w * s.h; i++) {
       const d = Math.hypot((i % s.w) - hero.x, Math.floor(i / s.w) - hero.y);
       const dark = clamp((d - 2.2) * 0.045, 0, 0.3) + clamp((d - s.light) * 0.5, 0, 0.52);
@@ -584,10 +610,10 @@ export function createView({ canvas, art, onSwipe, onTap, onPress }) {
     for (let y = 0; y < lightCanvas.height; y++) {
       for (let x = 0; x < lightCanvas.width; x++) {
         const i = clamp(y - 1, 0, s.h - 1) * s.w + clamp(x - 1, 0, s.w - 1);
-        image.data.set([7, 5, 22, Math.round(darkness[i] * 255)], (y * lightCanvas.width + x) * 4);
+        lightImage.data[(y * lightCanvas.width + x) * 4 + 3] = Math.round(darkness[i] * 255);
       }
     }
-    c.putImageData(image, 0, 0);
+    c.putImageData(lightImage, 0, 0);
     ctx.drawImage(lightCanvas, -size, -size, lightCanvas.width * size, lightCanvas.height * size);
   }
 
@@ -987,13 +1013,7 @@ export function createView({ canvas, art, onSwipe, onTap, onPress }) {
     ctx.save();
     ctx.translate(Math.round(left + shake.x), Math.round(top + shake.y));
 
-    ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.7)';
-    ctx.shadowBlur = 28;
-    ctx.shadowOffsetY = 10;
-    ctx.fillStyle = VOID;
-    ctx.fillRect(0, 0, s.w * size, s.h * size);
-    ctx.restore();
+    ctx.drawImage(floor, -RIM, -RIM, s.w * size + RIM * 2, s.h * size + RIM * 2);
 
     const each = (fn) => {
       for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) fn(x, y, y * s.w + x);
@@ -1075,8 +1095,19 @@ export function createView({ canvas, art, onSwipe, onTap, onPress }) {
     }
   }
 
+  // Between moves only the torches flicker and the foes breathe.
+  const lively = () => Boolean(turn || nudged || hold || slow || ghosts.length || shots.length || fx.busy() || clock - hurtAt < 450);
+
   function loop(now) {
     frame = requestAnimationFrame(loop);
+    const busy = lively();
+    if (busy) stirred = now;
+    // Dimmed under a sheet, the board can hold still.
+    if (covered() && now - stirred > 1000) {
+      last = now;
+      return;
+    }
+    if (!due(now, busy ? FULL : CALM)) return;
     const real = clamp(now - last, 0, 50);
     last = now;
     if (!state) return;

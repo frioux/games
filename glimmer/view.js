@@ -1,5 +1,6 @@
 // Draws a scene on the canvas: the twilight marsh, the bramble gates and the firefly, all by hand.
 import { WORLD_HEIGHT as H, WATER_Y, gapCentre } from './engine.js';
+import { sharpness } from '../frames.js';
 
 const MIN_WIDTH = 300;
 const MAX_WIDTH = 1400;
@@ -29,7 +30,7 @@ function glowSprite(rgb) {
 }
 
 export function createView(canvas) {
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { alpha: false }); // it covers the page, so there is nothing to blend it with
   const gold = glowSprite('255,222,110');
   const teal = glowSprite('140,245,230');
 
@@ -45,17 +46,19 @@ export function createView(canvas) {
   let lastScroll = 0;
   let sparkDue = 0;
   let flutter = 0;
+  let dusk = null; // the sky's colours, painted once: a gradient this big is slow to work out every frame
 
   function resize() {
     const w = canvas.clientWidth || 1;
     const h = canvas.clientHeight || 1;
-    ratio = Math.min(2, window.devicePixelRatio || 1);
+    ratio = sharpness(w, h);
     canvas.width = Math.round(w * ratio);
     canvas.height = Math.round(h * ratio);
     width = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, (H * w) / h));
     scale = Math.min(w / width, h / H);
     left = (w / scale - width) / 2;
     top = bottom = (h / scale - H) / 2;
+    paintDusk();
   }
 
   const fireflyX = () => Math.min(width * 0.28, 300);
@@ -73,16 +76,27 @@ export function createView(canvas) {
     ctx.fill();
   }
 
-  function sky(time, scroll) {
-    const g = ctx.createLinearGradient(0, -top, 0, WATER_Y);
+  function paintDusk() {
+    const made = document.createElement('canvas');
+    const k = ratio * scale;
+    // In whole pixels that line up with the screen's, so that it is copied and never stretched.
+    made.width = canvas.width;
+    made.height = Math.min(canvas.height, Math.ceil(k * (top + WATER_Y)) + 1);
+    const c = made.getContext('2d', { alpha: false });
+    const g = c.createLinearGradient(0, 0, 0, k * (top + WATER_Y));
     g.addColorStop(0, '#0b0a2a');
     g.addColorStop(0.3, '#1d1a52');
     g.addColorStop(0.55, '#4a2b73');
     g.addColorStop(0.74, '#8c3f7c');
     g.addColorStop(0.88, '#d8686a');
     g.addColorStop(1, '#f7b267');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, -top, width, H + top + bottom);
+    c.fillStyle = g;
+    c.fillRect(0, 0, made.width, made.height);
+    dusk = made;
+  }
+
+  function sky(time, scroll) {
+    ctx.drawImage(dusk, -left, -top, dusk.width / (ratio * scale), dusk.height / (ratio * scale));
 
     for (let i = 0; i < 110; i++) {
       const x = wrap(noise(i) * MAX_WIDTH - scroll * 0.02, MAX_WIDTH);
@@ -354,6 +368,7 @@ export function createView(canvas) {
       if (!calm.matches) shake = 10;
     },
     reset() {
+      paintDusk();
       particles = [];
       shake = 0;
     },
