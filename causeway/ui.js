@@ -660,6 +660,7 @@ function paintMute() {
 }
 $('mute').addEventListener('click', (event) => {
   store.toggleMuted();
+  audio.sync();
   paintMute();
   if (event.detail) event.currentTarget.blur();
 });

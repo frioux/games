@@ -305,8 +305,9 @@ export function createAudio(isMuted) {
   let meter = null;
 
   function build(Context) {
-    // Without "playback", iOS mutes Web Audio when the ringer switch is off.
-    // It is set afresh for every context so that a rebuild also renews the session.
+    // "playback" stops whatever else the phone is playing, which suits a game with its own score, and
+    // is heard even when the ringer switch is off. It is set afresh for every context so that a
+    // rebuild also renews the session.
     try {
       if (useSession && navigator.audioSession) {
         navigator.audioSession.type = 'auto';
@@ -332,7 +333,7 @@ export function createAudio(isMuted) {
   // on every one until the context is running.
   function unlock(event) {
     const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
+    if (!Context || isMuted()) return;
     seen.event = event.type;
     // After a spell in the background the context is replaced on the next tap (not a swipe:
     // a context made during a swipe could not start).
@@ -354,6 +355,16 @@ export function createAudio(isMuted) {
     silence.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
     silence.connect(ctx.destination);
     silence.start();
+  }
+  // Muted, the game keeps no context and no session, so that other apps can play.
+  function release() {
+    if (!ctx) return;
+    ctx.close().catch(() => {});
+    ctx = null;
+    stale = false;
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = 'auto';
+    } catch {}
   }
   for (const type of ['pointerup', 'touchend', 'click', 'keydown']) {
     window.addEventListener(type, unlock, { capture: true, passive: true });
@@ -766,6 +777,12 @@ export function createAudio(isMuted) {
   }
 
   return {
+    // Call from the tap that turns sound on or off. Resolves once sounds can play, or at once if muted.
+    async sync() {
+      if (isMuted()) return release();
+      unlock({ type: 'sync' });
+      await ctx?.resume().catch(() => {});
+    },
     play(name, step = 0) {
       const why = isMuted() ? 'muted' : !ctx ? 'no ctx' : ctx.state !== 'running' ? ctx.state : null;
       if (why) {

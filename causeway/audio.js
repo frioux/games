@@ -11,13 +11,11 @@ export function createAudio(isMuted) {
   let heard = {}; // when each sound last played, on the context's clock
 
   function build(Context) {
-    // Without "playback", iOS mutes Web Audio when the ringer switch is off.
-    // It is set afresh for every context so that a rebuild also renews the session.
+    // There are only sound effects here, so "ambient" lets them mix with the player's own music.
+    // The price on iOS is that the ringer switch silences them; only "playback", which stops
+    // the music, ignores the switch.
     try {
-      if (navigator.audioSession) {
-        navigator.audioSession.type = 'auto';
-        navigator.audioSession.type = 'playback';
-      }
+      if (navigator.audioSession) navigator.audioSession.type = 'ambient';
     } catch {}
     ctx = new Context();
     noiseBuffer = null;
@@ -33,7 +31,7 @@ export function createAudio(isMuted) {
   // on every one until the context is running.
   function unlock() {
     const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
+    if (!Context || isMuted()) return;
     // After a spell in the background the context is replaced on the next tap (not a swipe:
     // a context made during a swipe could not start).
     if (stale && navigator.userActivation?.isActive !== false) {
@@ -49,6 +47,16 @@ export function createAudio(isMuted) {
     silence.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
     silence.connect(ctx.destination);
     silence.start();
+  }
+  // Muted, the game keeps no context and no session, so that other apps can play.
+  function release() {
+    if (!ctx) return;
+    ctx.close().catch(() => {});
+    ctx = null;
+    stale = false;
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = 'auto';
+    } catch {}
   }
   for (const type of ['pointerup', 'touchend', 'click', 'keydown']) {
     window.addEventListener(type, unlock, { capture: true, passive: true });
@@ -149,6 +157,11 @@ export function createAudio(isMuted) {
   // Seconds that must pass before a busy sound is heard again.
   const GAP = { shoot: 0.11, kill: 0.05, chip: 0.07, boom: 0.09, bite: 0.08, guard: 0.08, gain: 0.07 };
   return {
+    // Call from the tap that turns sound on or off.
+    sync() {
+      if (isMuted()) release();
+      else unlock();
+    },
     play(name) {
       if (isMuted() || ctx?.state !== 'running' || !sounds[name]) return;
       const now = ctx.currentTime;

@@ -145,7 +145,7 @@ function paintMute() {
 $('#mute').addEventListener('click', () => {
   store.toggleMuted();
   paintMute();
-  audio.play('tap');
+  audio.sync().then(() => audio.play('tap'));
 });
 $('#go-trials').addEventListener('click', () => go('#trials'));
 $('#go-descent').addEventListener('click', () => (store.savedRun('descent') ? showContinueSheet() : go('#setup')));
@@ -1112,6 +1112,7 @@ function showPause() {
       },
       sound: (el) => {
         store.toggleMuted();
+        audio.sync();
         el.textContent = soundLabel();
       },
       quit: () => (mode === 'trial' ? back('#trials') : go('')),

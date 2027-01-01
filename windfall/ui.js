@@ -131,7 +131,7 @@ function paintMute(el) {
 $('#mute').addEventListener('click', () => {
   store.toggleMuted();
   paintMute($('#mute'));
-  audio.play('tap');
+  audio.sync().then(() => audio.play('tap'));
 });
 
 // The animated vignette on the home screen.
@@ -1359,6 +1359,7 @@ function showPause() {
   }
   const sound = button('', 'btn', () => {
     store.toggleMuted();
+    audio.sync();
     label();
   });
   const label = () => (sound.textContent = store.isMuted() ? 'Sound and buzz: off' : 'Sound and buzz: on');

@@ -1187,6 +1187,7 @@ button('next-level', () => open(nextLevel().id));
 button('to-contents', contents);
 $('mute').addEventListener('click', (event) => {
   store.toggleMuted();
+  audio.sync();
   paintMute();
   if (event.detail) event.currentTarget.blur();
 });
