@@ -83,6 +83,7 @@ function paintMute() {
 
 $('#mute').addEventListener('click', () => {
   store.toggleMuted();
+  audio.sync();
   paintMute();
 });
 $('#go-journey').addEventListener('click', () => go('#journey'));
@@ -387,6 +388,7 @@ function showPause() {
       restart: () => startGame(session.params),
       sound: (button) => {
         store.toggleMuted();
+        audio.sync();
         button.textContent = soundLabel();
       },
       levels: () => back('#journey'),

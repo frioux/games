@@ -143,6 +143,7 @@ function paintMute() {
 }
 $('mute').addEventListener('click', (event) => {
   toggleMuted();
+  audio.sync();
   paintMute();
   // After a mouse or finger, Space should flap again.
   if (event.detail) event.currentTarget.blur();
