@@ -1,0 +1,36 @@
+// Keeps this game alone on the device. Written by sw.build.js: run `npm run offline`.
+const CACHE = 'pocket-games/emberdeep';
+const HOME = '../';
+const FILES = {
+  'emberdeep/art.js': 'PoAkM/7YF4f5xoGxFZZsQ5RtBUTLC52vKUNQamxFs0s=',
+  'emberdeep/audio.js': 'JAtu4/0pTi5x1GdZiYm3ZgZTSW8S14c8xBl9qZZDEXw=',
+  'emberdeep/content.js': 'J4xjYRdeflAY+wYRIJX41ofWaFtW3ytJtPdah16P4wM=',
+  'emberdeep/den.js': 'Tdwl4N9a5EA4RZfle3mll7qX5yi9aqmjWlkjq0XNJMg=',
+  'emberdeep/dom.js': 'r92ZStip5HjdYt3NaSPECjf6d3xUtDnuKC/9ts9NeH8=',
+  'emberdeep/engine.js': '1hd+96kAaTCe7c7L217qM+SJPiTencP/GEfwTfn9TDU=',
+  'emberdeep/foes.js': '7CzPNW/t1n6fCEQFvoNnUVqKEipGt4CRiaOisAyGFUU=',
+  'emberdeep/fx.js': '5jZ0PXV6+dlMvLl0zulupEKpvPFy+XudnhikO9kSpYA=',
+  'emberdeep/gen.js': 'g99pDtJHFVpscndnrJrrcNGChx691598K2yEHMnB1Gc=',
+  'emberdeep/icon-180.png': 'T311+5A4ih1wHbNJPAErZ6+ablFeeEaCNCZpIDfvL0o=',
+  'emberdeep/icon-192.png': 'dKhqJEV64+25vY6H8ZEumMVXfI5g/y8wZ6C40yNuJAI=',
+  'emberdeep/icon-512.png': 'mMn6pBHxEpjEonjFfYlMfT32TBex2UHxN66FNZXjIR0=',
+  'emberdeep/icon.svg': 'RnZs0ANhESsPeAuMlfgvzMNELkqGILij5q6D+6U1v6k=',
+  'emberdeep/icons.js': 'JPMUcYcNDixQzZ2V7b29fBy3JaT4iPLeqDNwqrg/AOU=',
+  'emberdeep/index.html': '3a+7yJs48grwml5V2dZxn+QlhubG6iEO5Uu9zQ+YgJw=',
+  'emberdeep/index.js': 'i5rg97tMGMVhP5riCwjfaelbkrcgpOmVoMks3Loich0=',
+  'emberdeep/levels.js': 'KFYfJQttJ/SJbnJDJSPJFSgqZ/IrsFZ0Ns3qUz/ygwQ=',
+  'emberdeep/manifest.webmanifest': 'iVcoo8rC7VeXTbwkFVzc9UPHEn72zE4QQwd43z1+iUc=',
+  'emberdeep/paint.js': 'hFNRdjW4tM5PWxmjnv5BUHUa3ftWKcjJoCBdrvGpZfg=',
+  'emberdeep/pilot.js': 'qPiF+f1W21kcqEqE1M9ul45RoetixTeuxdZD2qP+MjM=',
+  'emberdeep/progress.js': 'aiO2McCmrvmCDYY+ALu0CJAnksFpJXG/tFiWBwH6HiA=',
+  'emberdeep/run.js': 'fHKbSB6lATsgf+xXYyFn1SjW2/v9IjtOc9Mi7VgriIo=',
+  'emberdeep/scene.js': 'pocIlmACZVc7De5tNH6PuB9uuC5YN3WObOaIZfCsatU=',
+  'emberdeep/storage.js': '5tymS3JNucN/FaDTEtuIouC6gfbv1wyiccBkj4eTqwU=',
+  'emberdeep/style.css': 'l1amt7QLFde8LuS67biott/MZquIblYcQouLG2ZAUII=',
+  'emberdeep/things.js': '3hOMWadsJp+6ehB69VNLK70YyZhjPb+1GoTc35qzbHo=',
+  'emberdeep/ui.js': 'oZ+UPpOcAwLQKaOUfqwVk3DeQQyV0ORbtw0/oKwflJg=',
+  'emberdeep/view.js': 'mJbhJMyS4nFr0lNIcm2N2TLRI1XyaOSWsYbHdC7Xvw0=',
+  'frames.js': 'PXMHgIh2ow2pfJ+9RUirhuW8ZH5YVceGwmIkEJeoqrI=',
+  'offline.js': 'q/IK9m3LNEinIGOUeapGrqvptrQeTJjVPSPVm0jleoc=',
+};
+importScripts('../worker.js');
