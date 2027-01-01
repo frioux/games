@@ -1,12 +1,6 @@
-// The service worker: keeps every game on the device, so all of them open and play without a connection.
-//
-// Pages are served from the cache and never wait on the network. FILES gives each file's hash, so changing
-// any of them changes this script, which is how a browser learns there is something new to fetch. It then
-// downloads only the files that differ. After changing any file a game ships, run `npm run offline`.
-
+// Keeps every game on the device. Written by sw.build.js: run `npm run offline`.
 const CACHE = 'pocket-games';
-
-/* FILES: written by sw.build.js */
+const HOME = './';
 const FILES = {
   'causeway/art.js': 'DLSGK+daaWxW0mat6STmSz0CiXDU1BlMuOe2Ff2Kp50=',
   'causeway/audio.js': 'n7RN2Ofq0qIQzf+zDHJs/c3HDDscVFo6yK8h2qxDrX8=',
@@ -14,9 +8,11 @@ const FILES = {
   'causeway/engine.js': 'm/AGDRhrzG5ZTgy9W3w6/9GMgToyL1cXD7J99IT8k3w=',
   'causeway/glow.js': 'A1Hsu6jWvoPQU4i5yssDzcBx13GnaIxvaKDEoOoXp34=',
   'causeway/icon-180.png': '4/dewlfdEtc+Zq7RmhqwgTMN0dt8opd2dVld8YPDBC4=',
+  'causeway/icon-192.png': 'c0IqgNBQel5WykPTB8WguUY/Kcp6CTdsRBnd5rtFyzQ=',
+  'causeway/icon-512.png': 'CV5qbn/zPId9G1BzDlR6zqg8CcNvtE3UFURoOqZ/P+c=',
   'causeway/icon.svg': 'ZrwxH3C9eNSI0bWLKh/R4vZSMFmfRaks4dETn54EXiA=',
   'causeway/index.html': '7bWzOXTK3/xEzyconelSYaV1tXZ20Na+0517ege4skI=',
-  'causeway/manifest.webmanifest': '8GT4gynhsXWle45jfDXxWIa7d/uB0RiQy4HFngrJ1gQ=',
+  'causeway/manifest.webmanifest': 'Vos/kpNkyO6vOX9PIUccPAtUQ8Y6etjr493R6bewfDU=',
   'causeway/pilot.js': 'r0Jr6MeMhYXz6ZW8xTwvNBQvEcM8XbUNgoa0HSufslI=',
   'causeway/pixels/atlas.json': 'gZv/Ry8dLWff8FZRIWp3F0fFmkBGVsnthe9bfFQnfx0=',
   'causeway/pixels/atlas.png': '4psixj3S6ZJ7cJFE0mHNpIOmA9j77eQqfu3AsfE0szk=',
@@ -37,12 +33,14 @@ const FILES = {
   'emberdeep/fx.js': '5jZ0PXV6+dlMvLl0zulupEKpvPFy+XudnhikO9kSpYA=',
   'emberdeep/gen.js': 'g99pDtJHFVpscndnrJrrcNGChx691598K2yEHMnB1Gc=',
   'emberdeep/icon-180.png': 'T311+5A4ih1wHbNJPAErZ6+ablFeeEaCNCZpIDfvL0o=',
+  'emberdeep/icon-192.png': 'dKhqJEV64+25vY6H8ZEumMVXfI5g/y8wZ6C40yNuJAI=',
+  'emberdeep/icon-512.png': 'mMn6pBHxEpjEonjFfYlMfT32TBex2UHxN66FNZXjIR0=',
   'emberdeep/icon.svg': 'RnZs0ANhESsPeAuMlfgvzMNELkqGILij5q6D+6U1v6k=',
   'emberdeep/icons.js': 'JPMUcYcNDixQzZ2V7b29fBy3JaT4iPLeqDNwqrg/AOU=',
   'emberdeep/index.html': '3a+7yJs48grwml5V2dZxn+QlhubG6iEO5Uu9zQ+YgJw=',
   'emberdeep/index.js': 'i5rg97tMGMVhP5riCwjfaelbkrcgpOmVoMks3Loich0=',
   'emberdeep/levels.js': 'KFYfJQttJ/SJbnJDJSPJFSgqZ/IrsFZ0Ns3qUz/ygwQ=',
-  'emberdeep/manifest.webmanifest': '8DA4S4rBbfkYE9F0hBU2S7+oh1tFV81pOXtcgK8YWJk=',
+  'emberdeep/manifest.webmanifest': 'iVcoo8rC7VeXTbwkFVzc9UPHEn72zE4QQwd43z1+iUc=',
   'emberdeep/paint.js': 'hFNRdjW4tM5PWxmjnv5BUHUa3ftWKcjJoCBdrvGpZfg=',
   'emberdeep/pilot.js': 'qPiF+f1W21kcqEqE1M9ul45RoetixTeuxdZD2qP+MjM=',
   'emberdeep/progress.js': 'aiO2McCmrvmCDYY+ALu0CJAnksFpJXG/tFiWBwH6HiA=',
@@ -57,9 +55,11 @@ const FILES = {
   'glimmer/audio.js': 'LoOEps+ArtMVm6egG1tv9XPKHixShWjXXceYXBJyQ5U=',
   'glimmer/engine.js': 'wuPBpV4b5rZm/uEXGJNuYHALrCBBKrYhaJlVQD+lULM=',
   'glimmer/icon-180.png': 'lDV4ROsGYq2koWCUMMxxrjPVLpmA3z/aLRi9JyXQq0s=',
+  'glimmer/icon-192.png': 'fo56w519n0XefwrpbdDYkpQFtvnxinyYkHUnJ3zNnuM=',
+  'glimmer/icon-512.png': 'yBHg/zn4hnIO+Wc3bz8rkbys9BqRg7a6S6OnmomwewU=',
   'glimmer/icon.svg': 'PEXW89qFw5nRURMwyufxkl6nDN7P6IB0qP4YFfVGuds=',
   'glimmer/index.html': 'yyew6xmx41fRYluMH9npH93BPjGsdu8USHA2L9T0VEQ=',
-  'glimmer/manifest.webmanifest': 'BD2XyMK73NL0EwCL3xMMN8Wj/U+F7xUmgsrEYOe69gg=',
+  'glimmer/manifest.webmanifest': 'JSGKkTii/8pX4xmwoc0hUZgjHE6+YLixVqpgpfuy3nw=',
   'glimmer/storage.js': 'RaDGv+WZgSUslsSbLKePGIz3wpccumfm0lRIStJo1dI=',
   'glimmer/style.css': 'sPDzvTWGOvv+SfXpmHb5NT3L5TViEPaWGKj7KvugHpc=',
   'glimmer/ui.js': '+PaTiGBVTTK2CWhSM5ZQAsmGRNNcFyLYbmLj7xSl/aU=',
@@ -68,32 +68,36 @@ const FILES = {
   'icon-192.png': '8nAZVobxoJhKE0n4WMpgakNNJARv3WqDEc0y/TgBz8A=',
   'icon-512.png': 'cplbu19pfeCZa75hYvGtROG9Kedo17MelTux9BsAPzY=',
   'icon.svg': '1p8hky1H9B93Y73axFbsBRgItSOKqZpNlRBrewFML3Q=',
-  'index.html': '5rlaeuV4P8peSEUTETg4MCbpvvMN99pofHMMqPlCx5w=',
+  'index.html': 'oWGcuQd0zdK9QDL6BehNlXkPJSVvdWaHBhC5fUbWMmc=',
   'manifest.webmanifest': 'aPBX1OagWqRDYEIkHos4Ft7yr73om83XJHV6bAmgino=',
   'match3/audio.js': 'nzfAtRR/AFfjA6Ol1koj43Ajpp4Cj0wwsleTsQE8idQ=',
   'match3/board.js': '0tvvYu5KbqAy/qiJLgseEknexc3r8rDHzN/ISqeCXM0=',
   'match3/engine.js': 'BVBqRMgeHmpjqypIaXr338TG5vP8A/qCpnkFVMiujx0=',
   'match3/fx.js': 'iIzJnHVAxYUXphR6q7KON1pH3d2rGuWDoQ7Yfh2d91k=',
   'match3/icon-180.png': 'F9yiLIAgKmwJUxsYuJrxkaqbLy5NJKaGYXT5TZbjMNE=',
+  'match3/icon-192.png': 'SpyHnKAzS2uB+YRymfTlud7TWXnsbLMOyE25sjNRH4s=',
+  'match3/icon-512.png': 'r6QJiuoEVJs01k+iDlErUtIquzW4uNM4p53NPuYFjn8=',
   'match3/icon.svg': 'UZC7PUXK8ftNCX2d9/q2CvYxm6JreO1iClWtNSXym4I=',
   'match3/index.html': 'ITPtjWp+8FB3cYULoCh7CKKWCmMqnER4DyBAbhEkbVQ=',
   'match3/levels.js': 'OpuklHCErxC4SXuyT9+N3wtqb1P2po2X++FswVIUGVY=',
-  'match3/manifest.webmanifest': 'jzl+308WZX7PBstpPW3+iWpu2vRW6WkvIeUM/p8b0ew=',
+  'match3/manifest.webmanifest': 'O2ENkQOedS4760iwD2ddwsvh/QxdWn8gM53qdayAbgE=',
   'match3/shapes.js': 'Ho+Ypzzw3TyKqetA7jSTzreLBROCMDlCjQ5BQGEjnak=',
   'match3/storage.js': '1onxRZ5KGpuDuuOM7Bhdmpdov31H2mbPMc3JUtN3EFs=',
   'match3/style.css': 'y1cnHtx4U8ewcdiYRi8Z+cckBmrb5m30Timf1oSCwFk=',
   'match3/ui.js': 'VoRWz8YCK2A4BQElGWnb+3nKRwZblp1SnKmm8JzX/ec=',
-  'offline.js': 'Us2aBPFNlet4IOnJHC0GEw+Otio1u1gcrSlwJ1yA03o=',
+  'offline.js': 'q/IK9m3LNEinIGOUeapGrqvptrQeTJjVPSPVm0jleoc=',
   'ooze/art.js': 'tZ9J5+7QCVWjl+VgLijQBanfLoHmm3g6IISSnvw2c3g=',
   'ooze/audio.js': '00cyVUbIfTpiHjaiaKDlyjpqhd6ETIATSxk5XWdwS6g=',
   'ooze/engine.js': 'RgfZHP7j2nck27W28JSTAlnNYn8fAeX2qwoFAzP6vO8=',
   'ooze/format.js': '6GPxVQtF6ALZ83pYZkfyfoxuloNWl3d5/P9DhPuKuGM=',
   'ooze/ground.js': 'uWeI5ZYRRAGDk0ubhSj+i2WpH/JCunXQVJ7Q3rNEX3U=',
   'ooze/icon-180.png': 'qO9qxB2LbEgJgh25fvjp4swJUIIr0pty5CIVPexzfXs=',
+  'ooze/icon-192.png': 'FCuChsvzY309WGvYvn6GEqX7VvDCVeTQ/tAxIs+cZjc=',
+  'ooze/icon-512.png': 'og2IEo4HPGptKoEx805fio7oE7kFpAURJYtEOfgCNVA=',
   'ooze/icon.svg': 'HkKmrdHarzEoB/I8Ia9QJEvivocSe/h2avyvLsVDpRU=',
   'ooze/index.html': 'v//ADNrgz9TR8QyJEIAAAQJE863T5PxVgA+GwFt8KIc=',
   'ooze/kinds.js': 'cAV3PgnUBEM4Fq52UKQAOr2jxaX5NHmwzadl7rhURKs=',
-  'ooze/manifest.webmanifest': 'AO1qqO64lml+E2VqoK+1RTcjAY60PQzPEl7iVKy0hKY=',
+  'ooze/manifest.webmanifest': 'N1Qba+pyLg7WFqOLkeNd8wkfJEeoNfIu9bN6tbWTOAM=',
   'ooze/mutations.art.js': 'SNYMP6NXIil8lAC2C8mpIXu1SsP1BUjtLiWJd6/vCP4=',
   'ooze/mutations.js': 'ZKQ0RpG4q0rRALsp6VNRY4TVteL2OCViiNSUNQRNBgU=',
   'ooze/pace.js': 'PlIK9LqLKoeLu/1s+nQl9lr44yEPzi5ZUJ2NcOwfEWA=',
@@ -139,63 +143,15 @@ const FILES = {
   'windfall/gen.js': 'a5ryPVCq/8PjIMXxtoBSV0w2iIFOkDmJmFWUAAv+5u8=',
   'windfall/hero.js': '6xQaQotw+9FXh+0z10Pv+xoesNv3LM4vIWZTuqaMQ2U=',
   'windfall/icon-180.png': '2p92JiDHke57CgivDrv66UOAr4ye8qJ8EUOXrZUjq3U=',
+  'windfall/icon-192.png': 'a97fg1Nuk8qThp7h1tFr/6vLzuNTu7ZrMojPdc5DfRE=',
+  'windfall/icon-512.png': 'WbCISYoaRl3FmL8r0xnTb0uASeDj9zpR3e9DlpaJdNI=',
   'windfall/icon.svg': 'EAbX5Luw5l1xNkh3PQhNwVwtSFSpnRNwUrXsNzjnKrE=',
   'windfall/index.html': 'VSdqyGNqkGRJM2N1OV/ANFapSezoZ0GCe+Ygzfwwims=',
-  'windfall/manifest.webmanifest': 'n8Gm/vt51kqEVKxzF6hu61TYw7XGCJ/CY7sBfwIQSec=',
+  'windfall/manifest.webmanifest': 'v/F/Ke96KFyLasQ1SgedIfCGXdGg/yv6+yeXuL/PKO8=',
   'windfall/storage.js': '/4PmFTkrwDbkwllO6pap9ISURZ/FW5VpbTAOAWI3Zew=',
   'windfall/style.css': 'vUQxt77Avkhy/ePK/dK6ii4jVgUlnBPsqHQfH05TDXI=',
   'windfall/terrain.js': '26F6azEKYR5/swrng0C2JK+m7XRN1gkguZ2R0j0T+Io=',
   'windfall/ui.js': '6QWtlnk9Zqwqdfr+7dcJKyWbbNQwtuX2dgrCzbkpS28=',
   'windfall/view.js': 'wP5YQ8Sh8NRHMBSYh6Ep/4jrlFm507q+mtFIfQF42Ws=',
 };
-/* end FILES */
-
-const scope = self.registration.scope;
-// The hash is in the address too, so that no cache along the way can answer with an older copy.
-const address = (file) => `${scope}${file}?${encodeURIComponent(FILES[file])}`;
-
-async function download(cache, file) {
-  const got = await fetch(address(file), { integrity: `sha256-${FILES[file]}` });
-  if (!got.ok) throw new Error(`${file}: ${got.status}`);
-  // A fresh Response, because the one fetched would pass its hashed address on to the page.
-  const headers = { 'content-type': got.headers.get('content-type') };
-  await cache.put(address(file), new Response(await got.blob(), { headers }));
-}
-
-async function install() {
-  const cache = await caches.open(CACHE);
-  const have = new Set((await cache.keys()).map((request) => request.url));
-  // If any fail, the browser tries again later and those that arrived are not fetched twice.
-  await Promise.all(Object.keys(FILES).filter((file) => !have.has(address(file))).map((file) => download(cache, file)));
-}
-
-async function tidy() {
-  const cache = await caches.open(CACHE);
-  const wanted = new Set(Object.keys(FILES).map(address));
-  const old = (await cache.keys()).filter((request) => !wanted.has(request.url));
-  // A newer worker may be filling the cache already. It does its own tidying.
-  if (self.registration.installing) return;
-  await Promise.all(old.map((request) => cache.delete(request)));
-}
-
-async function answer(request, file) {
-  const cache = await caches.open(CACHE);
-  return (await cache.match(address(file))) ?? fetch(request);
-}
-
-self.addEventListener('install', (event) => event.waitUntil(install()));
-self.addEventListener('activate', (event) => event.waitUntil(tidy()));
-// offline.js sends this once a page has everything it needs, so no page gets half of each version.
-self.addEventListener('message', (event) => {
-  if (event.data === 'take over') self.skipWaiting();
-});
-
-self.addEventListener('fetch', (event) => {
-  const { request } = event;
-  const url = new URL(request.url);
-  const page = url.origin + url.pathname;
-  if (request.method !== 'GET' || !page.startsWith(scope)) return;
-  const file = page.slice(scope.length).replace(/(^|\/)$/, '$1index.html');
-  if (Object.hasOwn(FILES, file)) event.respondWith(answer(request, file));
-  else if (Object.hasOwn(FILES, `${file}/index.html`)) event.respondWith(Response.redirect(`${page}/${url.search}`));
-});
+importScripts('./worker.js');
